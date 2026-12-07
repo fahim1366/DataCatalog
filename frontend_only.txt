@@ -6676,6 +6676,35 @@ export class UserManagementService {
   }
 }
 
+.col-db-title {
+  width: 55%;
+}
+
+.col-db-engine {
+  width: 25%;
+}
+
+.col-db-status {
+  width: 20%;
+}
+
+.col-perm-title {
+  width: 35%;
+}
+
+.col-perm-desc {
+  width: 45%;
+}
+
+.col-perm-status {
+  width: 20%;
+}
+
+.detail-alert {
+  margin-top: 16px;
+  margin-bottom: 8px;
+}
+
 === FILE: D:\datacatalog\frontend\src\app\features\access-control\users\user-management.component.html ===
 <div class="user-management-view" dir="rtl">
   <!-- Notifications -->
@@ -7149,9 +7178,9 @@ export class UserManagementService {
             <table class="tree-table">
               <thead>
                 <tr>
-                  <th style="width: 55%;">ظ…ظˆط¶ظˆط¹ / ط¹ظ†ظˆط§ظ† ظ¾ط§غŒع¯ط§ظ‡â€Œط¯ط§ط¯ظ‡</th>
-                  <th style="width: 25%;">ظ†ظˆط¹ ظ…ظˆطھظˆط± / ع¯ظˆغŒط´</th>
-                  <th style="width: 20%;" class="th-center">ظˆط¶ط¹غŒطھ ط¯ط³طھط±ط³غŒ</th>
+                  <th class="col-db-title">ظ…ظˆط¶ظˆط¹ / ط¹ظ†ظˆط§ظ† ظ¾ط§غŒع¯ط§ظ‡â€Œط¯ط§ط¯ظ‡</th>
+                  <th class="col-db-engine">ظ†ظˆط¹ ظ…ظˆطھظˆط± / ع¯ظˆغŒط´</th>
+                  <th class="col-db-status th-center">ظˆط¶ط¹غŒطھ ط¯ط³طھط±ط³غŒ</th>
                 </tr>
               </thead>
               <tbody>
@@ -7299,9 +7328,9 @@ export class UserManagementService {
             <table class="tree-table">
               <thead>
                 <tr>
-                  <th style="width: 35%;">ط¹ظ†ظˆط§ظ† ظ…ط¬ظˆط²</th>
-                  <th style="width: 45%;">ط´ط±ط­ ط¯ط§ظ…ظ†ظ‡ ط¯ط³طھط±ط³غŒ</th>
-                  <th style="width: 20%;" class="th-center">ظˆط¶ط¹غŒطھ ط¯ط³طھط±ط³غŒ</th>
+                  <th class="col-perm-title">ط¹ظ†ظˆط§ظ† ظ…ط¬ظˆط²</th>
+                  <th class="col-perm-desc">ط´ط±ط­ ط¯ط§ظ…ظ†ظ‡ ط¯ط³طھط±ط³غŒ</th>
+                  <th class="col-perm-status th-center">ظˆط¶ط¹غŒطھ ط¯ط³طھط±ط³غŒ</th>
                 </tr>
               </thead>
               <tbody>
@@ -7340,7 +7369,7 @@ export class UserManagementService {
 
       <!-- Inline status notifications inside detail card right above buttons -->
       @if (errorMessage()) {
-        <div class="alert alert-danger animate-fade" style="margin-top: 16px; margin-bottom: 8px;">
+        <div class="alert alert-danger animate-fade detail-alert">
           <i class="pi pi-exclamation-triangle alert-icon"></i>
           <span>{{ errorMessage() }}</span>
           <button type="button" class="alert-close" (click)="errorMessage.set(null)" aria-label="ط¨ط³طھظ†">
@@ -7349,7 +7378,7 @@ export class UserManagementService {
         </div>
       }
       @if (successMessage()) {
-        <div class="alert alert-success animate-fade" style="margin-top: 16px; margin-bottom: 8px;">
+        <div class="alert alert-success animate-fade detail-alert">
           <i class="pi pi-check-circle alert-icon"></i>
           <span>{{ successMessage() }}</span>
           <button type="button" class="alert-close" (click)="successMessage.set(null)" aria-label="ط¨ط³طھظ†">
@@ -9718,6 +9747,15 @@ export class CatalogStore {
   }
 
   /**
+   * Generates AI-suggested descriptions for a table and its columns via local Ollama.
+   */
+  async generateAiDescriptions(tableId: string): Promise<TableDetail> {
+    return firstValueFrom(
+      this.http.post<TableDetail>(`/api/v1/tables/${tableId}/generate-ai-descriptions`, {})
+    );
+  }
+
+  /**
    * Approves AI-suggested description for a table.
    */
   async approveAiTableDescription(tableId: string): Promise<TableDetail> {
@@ -9904,6 +9942,7 @@ export class CatalogStore {
 
 .tree-pane.collapsed .tree-title,
 .tree-pane.collapsed .segmented-control,
+.tree-pane.collapsed .tree-expand-actions,
 .tree-pane.collapsed .tree-actions,
 .tree-pane.collapsed .tree-scroll-area {
   display: none;
@@ -9969,6 +10008,67 @@ export class CatalogStore {
   background: #ffffff;
   color: var(--primary-700);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.tree-expand-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.tree-expand-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--slate-200);
+  background-color: var(--slate-50);
+  color: var(--slate-600);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-family-sans);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.tree-expand-btn:hover {
+  background-color: var(--slate-100);
+  color: var(--primary-700);
+  border-color: var(--slate-300);
+}
+
+.tree-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--slate-500);
+  border-radius: 4px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.tree-toggle-btn:hover {
+  background-color: var(--slate-200);
+  color: var(--slate-800);
+}
+
+.tree-toggle-btn .pi {
+  font-size: 0.7rem;
+}
+
+.tree-toggle-spacer {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
 }
 
 .tree-actions-subtle {
@@ -11116,6 +11216,19 @@ export class CatalogStore {
 }
 
 /* AI Suggestion Box */
+.ai-copilot-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  margin-bottom: 12px;
+}
+
+.ai-generate-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .ai-suggestion-box {
   background-color: #faf5ff;
   border: 1px solid #e9d5ff;
@@ -11453,6 +11566,26 @@ export class CatalogStore {
   }
 }
 
+.fk-target-badge {
+  margin-inline-end: 4px;
+}
+
+.fk-ref-target {
+  display: block;
+  font-size: 0.78rem;
+}
+
+.statistics-tab-content {
+  padding: 10px 0;
+}
+
+.toast-sync-link {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  margin-right: 8px;
+}
+
 === FILE: D:\datacatalog\frontend\src\app\features\catalog\catalog-explorer.component.html ===
 <div class="explorer-layout">
   <!-- Right Pane: Hierarchical Tree Explorer (RTL Right side) -->
@@ -11484,6 +11617,27 @@ export class CatalogStore {
           (click)="activeTreeTab.set('category')"
         >
           ط¯ط³طھظ‡â€Œط¨ظ†ط¯غŒ ظ…ظˆط¶ظˆط¹غŒ
+        </button>
+      </div>
+
+      <div class="tree-expand-actions">
+        <button
+          type="button"
+          class="tree-expand-btn"
+          (click)="expandAllTreeNodes()"
+          title="ط¨ط§ط² ع©ط±ط¯ظ† ظ‡ظ…ظ‡ ط´ط§ط®ظ‡â€Œظ‡ط§"
+        >
+          <i class="pi pi-plus-square"></i>
+          <span>ط¨ط§ط² ع©ط±ط¯ظ† ظ‡ظ…ظ‡</span>
+        </button>
+        <button
+          type="button"
+          class="tree-expand-btn"
+          (click)="collapseAllTreeNodes()"
+          title="ط¬ظ…ط¹ ع©ط±ط¯ظ† ظ‡ظ…ظ‡ ط´ط§ط®ظ‡â€Œظ‡ط§"
+        >
+          <i class="pi pi-minus-square"></i>
+          <span>ط¬ظ…ط¹ ع©ط±ط¯ظ† ظ‡ظ…ظ‡</span>
         </button>
       </div>
     </div>
@@ -11553,6 +11707,20 @@ export class CatalogStore {
             @for (conn of filteredPhysicalTree(); track conn.id) {
               <div class="tree-group">
                 <div class="tree-node node-db" (click)="filterByDatabase(conn.name)">
+                  @if (hasPhysicalChildren(conn)) {
+                    <button
+                      type="button"
+                      class="tree-toggle-btn"
+                      (click)="togglePhysicalNode(conn.id, $event)"
+                      [attr.aria-expanded]="isPhysicalNodeExpanded(conn.id)"
+                      [attr.aria-label]="isPhysicalNodeExpanded(conn.id) ? 'ط¬ظ…ط¹ ع©ط±ط¯ظ† ط´ط§ط®ظ‡' : 'ط¨ط§ط² ع©ط±ط¯ظ† ط´ط§ط®ظ‡'"
+                      [title]="isPhysicalNodeExpanded(conn.id) ? 'ط¬ظ…ط¹ ع©ط±ط¯ظ†' : 'ط¨ط§ط² ع©ط±ط¯ظ†'"
+                    >
+                      <i class="pi" [ngClass]="isPhysicalNodeExpanded(conn.id) ? 'pi-chevron-down' : 'pi-chevron-left'"></i>
+                    </button>
+                  } @else {
+                    <span class="tree-toggle-spacer"></span>
+                  }
                   <span class="node-icon"><i class="pi pi-database"></i></span>
                   <div class="node-db-meta" [title]="conn.name">
                     <span class="node-label mono-font" [title]="conn.name">{{ conn.name }}</span>
@@ -11579,14 +11747,16 @@ export class CatalogStore {
                   </button>
                 </div>
 
-                <div class="tree-subnodes">
-                  @for (schema of conn.schemas; track schema.id) {
-                    <div class="tree-node node-schema" (click)="filterBySchema(schema.name)">
-                      <span class="node-icon"><i class="pi pi-folder"></i></span>
-                      <span class="node-label mono-font">{{ schema.name }}</span>
-                    </div>
-                  }
-                </div>
+                @if (hasPhysicalChildren(conn) && isPhysicalNodeExpanded(conn.id)) {
+                  <div class="tree-subnodes">
+                    @for (schema of conn.schemas; track schema.id) {
+                      <div class="tree-node node-schema" (click)="filterBySchema(schema.name)">
+                        <span class="node-icon"><i class="pi pi-folder"></i></span>
+                        <span class="node-label mono-font">{{ schema.name }}</span>
+                      </div>
+                    }
+                  </div>
+                }
               </div>
             } @empty {
               <div class="tree-empty">ظ‡غŒع† ظ¾ط§غŒع¯ط§ظ‡â€Œط¯ط§ط¯ظ‡â€Œط§غŒ ط¨ط§ ظ…ط´ط®طµط§طھ ظپغŒظ„طھط± غŒط§ظپطھ ظ†ط´ط¯.</div>
@@ -11613,6 +11783,20 @@ export class CatalogStore {
     @for (cat of nodes; track cat.id) {
       <div class="tree-group" [style.padding-right.px]="depth * 8">
         <div class="tree-node node-cat" (click)="filterByCategory(cat.name)">
+          @if (hasCategoryChildren(cat)) {
+            <button
+              type="button"
+              class="tree-toggle-btn"
+              (click)="toggleCategoryNode(cat.id, $event)"
+              [attr.aria-expanded]="isCategoryNodeExpanded(cat.id)"
+              [attr.aria-label]="isCategoryNodeExpanded(cat.id) ? 'ط¬ظ…ط¹ ع©ط±ط¯ظ† ط´ط§ط®ظ‡' : 'ط¨ط§ط² ع©ط±ط¯ظ† ط´ط§ط®ظ‡'"
+              [title]="isCategoryNodeExpanded(cat.id) ? 'ط¬ظ…ط¹ ع©ط±ط¯ظ†' : 'ط¨ط§ط² ع©ط±ط¯ظ†'"
+            >
+              <i class="pi" [ngClass]="isCategoryNodeExpanded(cat.id) ? 'pi-chevron-down' : 'pi-chevron-left'"></i>
+            </button>
+          } @else {
+            <span class="tree-toggle-spacer"></span>
+          }
           <span class="node-icon"><i class="pi pi-tag"></i></span>
           <span class="node-label">{{ cat.name }}</span>
           @if (cat.assigned_tables_count || (cat.tables && cat.tables.length)) {
@@ -11620,38 +11804,40 @@ export class CatalogStore {
           }
         </div>
 
-        <!-- Assigned Databases -->
-        @if (cat.databases && cat.databases.length > 0) {
-          <div class="tree-subnodes">
-            @for (db of cat.databases; track db.id) {
-              <div class="tree-node node-db-assigned" (click)="filterByDatabase(db.name)">
-                <span class="node-icon"><i class="pi pi-database"></i></span>
-                <span class="node-label mono-font">{{ db.name }}</span>
-                @if (db.engine_type) {
-                  <span class="node-engine-badge">{{ db.engine_type }}</span>
-                }
-              </div>
-            }
-          </div>
-        }
+        @if (hasCategoryChildren(cat) && isCategoryNodeExpanded(cat.id)) {
+          <!-- Assigned Databases -->
+          @if (cat.databases && cat.databases.length > 0) {
+            <div class="tree-subnodes">
+              @for (db of cat.databases; track db.id) {
+                <div class="tree-node node-db-assigned" (click)="filterByDatabase(db.name)">
+                  <span class="node-icon"><i class="pi pi-database"></i></span>
+                  <span class="node-label mono-font">{{ db.name }}</span>
+                  @if (db.engine_type) {
+                    <span class="node-engine-badge">{{ db.engine_type }}</span>
+                  }
+                </div>
+              }
+            </div>
+          }
 
-        <!-- Assigned Tables -->
-        @if (cat.tables && cat.tables.length > 0) {
-          <div class="tree-subnodes">
-            @for (tbl of cat.tables; track tbl.id) {
-              <div class="tree-node node-table-assigned" (click)="filterByTable(tbl.name)">
-                <span class="node-icon"><i class="pi pi-table"></i></span>
-                <span class="node-label mono-font">{{ tbl.name }}</span>
-              </div>
-            }
-          </div>
-        }
+          <!-- Assigned Tables -->
+          @if (cat.tables && cat.tables.length > 0) {
+            <div class="tree-subnodes">
+              @for (tbl of cat.tables; track tbl.id) {
+                <div class="tree-node node-table-assigned" (click)="filterByTable(tbl.name)">
+                  <span class="node-icon"><i class="pi pi-table"></i></span>
+                  <span class="node-label mono-font">{{ tbl.name }}</span>
+                </div>
+              }
+            </div>
+          }
 
-        <!-- Children Categories (Unlimited Recursive Levels) -->
-        @if (cat.children && cat.children.length > 0) {
-          <div class="tree-subnodes">
-            <ng-container *ngTemplateOutlet="categoryNodeTemplate; context: { nodes: cat.children, depth: depth + 1 }"></ng-container>
-          </div>
+          <!-- Children Categories (Unlimited Recursive Levels) -->
+          @if (cat.children && cat.children.length > 0) {
+            <div class="tree-subnodes">
+              <ng-container *ngTemplateOutlet="categoryNodeTemplate; context: { nodes: cat.children, depth: depth + 1 }"></ng-container>
+            </div>
+          }
         }
       </div>
     }
@@ -12183,7 +12369,10 @@ export class CatalogStore {
                     @if (idx.details?.['is_unique']) {
                       <span class="badge badge-internal">UNIQUE</span>
                     }
-                    @if (!idx.details?.['is_primary'] && !idx.details?.['is_unique']) {
+                    @if (idx.details?.['is_foreign_key'] || idx.details?.['foreign_key_targets']?.length) {
+                      <span class="badge badge-internal">FOREIGN KEY</span>
+                    }
+                    @if (!idx.details?.['is_primary'] && !idx.details?.['is_unique'] && !idx.details?.['is_foreign_key'] && !idx.details?.['foreign_key_targets']?.length) {
                       <span class="text-muted">INDEX</span>
                     }
                   </td>
@@ -12192,7 +12381,7 @@ export class CatalogStore {
                     @if (idx.details?.['foreign_key_targets']?.length) {
                       <div class="fk-targets-inline text-muted" dir="ltr">
                         @for (fk of idx.details?.['foreign_key_targets']; track fk.column) {
-                          <span class="badge badge-internal" style="margin-inline-end: 4px;">
+                          <span class="badge badge-internal fk-target-badge">
                             â†’ {{ fk.referenced_table }}{{ fk.referenced_column ? '.' + fk.referenced_column : '' }}
                           </span>
                         }
@@ -12460,7 +12649,7 @@ export class CatalogStore {
                       @if (col.is_foreign_key) {
                         <span>{{ col.is_primary_key ? ' / ع©ظ„غŒط¯ ط®ط§ط±ط¬غŒ' : 'ع©ظ„غŒط¯ ط®ط§ط±ط¬غŒ' }}</span>
                         @if (col.referenced_table) {
-                          <span class="mono-font text-muted" dir="ltr" style="display: block; font-size: 0.78rem;">
+                          <span class="mono-font text-muted fk-ref-target" dir="ltr">
                             â†’ {{ col.referenced_table }}{{ col.referenced_column ? '.' + col.referenced_column : '' }}
                           </span>
                         }
@@ -12529,6 +12718,23 @@ export class CatalogStore {
         <!-- TAB 2: TABLE METADATA -->
         @if (activeInspectorTab() === 'metadata') {
           <div class="metadata-tab-content">
+            <div class="ai-copilot-toolbar" *hasPermission="'EDIT_DESCRIPTION'">
+              <button
+                type="button"
+                class="btn btn-sm btn-primary ai-generate-btn"
+                [disabled]="isGeneratingAi()"
+                (click)="generateAiDescriptions(selectedTable()!.id)"
+              >
+                @if (isGeneratingAi()) {
+                  <i class="pi pi-spin pi-spinner"></i>
+                  <span>ط¯ط± ط­ط§ظ„ طھظˆظ„غŒط¯ ظ¾غŒط´ظ†ظ‡ط§ط¯ ط¨ط§ ظ‡ظˆط´ ظ…طµظ†ظˆط¹غŒ...</span>
+                } @else {
+                  <i class="pi pi-sparkles"></i>
+                  <span>طھظˆظ„غŒط¯ ظ¾غŒط´ظ†ظ‡ط§ط¯ ط¨ط§ ظ‡ظˆط´ ظ…طµظ†ظˆط¹غŒ (Ollama)</span>
+                }
+              </button>
+            </div>
+
             @if (selectedTable()!.ai_suggested_description) {
               <div class="ai-suggestion-box">
                 <div class="ai-suggestion-header">
@@ -12674,7 +12880,10 @@ export class CatalogStore {
                         @if (idx.details?.['is_unique']) {
                           <span class="badge badge-internal">UNIQUE</span>
                         }
-                        @if (!idx.details?.['is_primary'] && !idx.details?.['is_unique']) {
+                        @if (idx.details?.['is_foreign_key'] || idx.details?.['foreign_key_targets']?.length) {
+                          <span class="badge badge-internal">FOREIGN KEY</span>
+                        }
+                        @if (!idx.details?.['is_primary'] && !idx.details?.['is_unique'] && !idx.details?.['is_foreign_key'] && !idx.details?.['foreign_key_targets']?.length) {
                           <span class="text-muted">INDEX</span>
                         }
                       </td>
@@ -12683,7 +12892,7 @@ export class CatalogStore {
                         @if (idx.details?.['foreign_key_targets']?.length) {
                           <div class="fk-targets-inline text-muted" dir="ltr">
                             @for (fk of idx.details?.['foreign_key_targets']; track fk.column) {
-                              <span class="badge badge-internal" style="margin-inline-end: 4px;">
+                              <span class="badge badge-internal fk-target-badge">
                                 â†’ {{ fk.referenced_table }}{{ fk.referenced_column ? '.' + fk.referenced_column : '' }}
                               </span>
                             }
@@ -12749,7 +12958,7 @@ export class CatalogStore {
 
         <!-- TAB 4: TABLE STATISTICS -->
         @if (activeInspectorTab() === 'statistics') {
-          <div class="statistics-tab-content" style="padding: 10px 0;">
+          <div class="statistics-tab-content">
             <app-table-statistics-chart [tableId]="selectedTable()!.id"></app-table-statistics-chart>
           </div>
         }
@@ -12771,7 +12980,7 @@ export class CatalogStore {
     <div class="toast" [class.toast-success]="toastType() === 'success'" [class.toast-error]="toastType() === 'error'" [class.toast-info]="toastType() === 'info'">
       <span>{{ toastMessage() }}</span>
       @if (toastSyncLink() && toastType() === 'success') {
-        <a routerLink="/sync-monitor" style="color: inherit; font-weight: 700; text-decoration: underline; margin-right: 8px;">
+        <a routerLink="/sync-monitor" class="toast-sync-link">
           ظ…ط´ط§ظ‡ط¯ظ‡ ط¯ط± ظ…ط§ظ†غŒطھظˆط±غŒظ†ع¯
         </a>
       }
@@ -12784,6 +12993,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   OnInit,
+  WritableSignal,
   computed,
   inject,
   signal,
@@ -12864,6 +13074,8 @@ export class CatalogExplorerComponent implements OnInit {
   categoryTree = signal<CategoryTreeNode[]>([]);
   isTreeLoading = signal<boolean>(false);
   isSidebarExpanded = signal<boolean>(true);
+  readonly expandedPhysicalNodeIds = signal<Set<string>>(new Set());
+  readonly expandedCategoryNodeIds = signal<Set<string>>(new Set());
 
   // Filtered physical database tree based on search & filter criteria
   readonly filteredPhysicalTree = computed<PhysicalDatabaseNode[]>(() => {
@@ -12922,6 +13134,7 @@ export class CatalogExplorerComponent implements OnInit {
   selectedTableId = signal<string | null>(null);
   activeInspectorTab = signal<'columns' | 'metadata' | 'indexes' | 'history' | 'statistics'>('columns');
   isInspectorLoading = signal<boolean>(false);
+  isGeneratingAi = signal<boolean>(false);
   tableHistory = signal<ChangeLogItem[]>([]);
   showDriftResolution = signal<boolean>(false);
 
@@ -13264,6 +13477,80 @@ export class CatalogExplorerComponent implements OnInit {
     }
   }
 
+  // Tree Expand / Collapse Helpers
+  hasPhysicalChildren(conn: PhysicalDatabaseNode): boolean {
+    return Boolean(conn.schemas && conn.schemas.length > 0);
+  }
+
+  hasCategoryChildren(cat: CategoryTreeNode): boolean {
+    return Boolean(
+      (cat.databases && cat.databases.length > 0) ||
+        (cat.tables && cat.tables.length > 0) ||
+        (cat.children && cat.children.length > 0)
+    );
+  }
+
+  isPhysicalNodeExpanded(id: string): boolean {
+    return this.expandedPhysicalNodeIds().has(id);
+  }
+
+  isCategoryNodeExpanded(id: string): boolean {
+    return this.expandedCategoryNodeIds().has(id);
+  }
+
+  togglePhysicalNode(id: string, event?: Event): void {
+    this.toggleNodeInSet(this.expandedPhysicalNodeIds, id, event);
+  }
+
+  toggleCategoryNode(id: string, event?: Event): void {
+    this.toggleNodeInSet(this.expandedCategoryNodeIds, id, event);
+  }
+
+  expandAllTreeNodes(): void {
+    if (this.activeTreeTab() === 'physical') {
+      const ids = this.filteredPhysicalTree()
+        .filter((conn) => this.hasPhysicalChildren(conn))
+        .map((conn) => conn.id);
+      this.expandedPhysicalNodeIds.set(new Set(ids));
+      return;
+    }
+
+    const ids = new Set<string>();
+    const collect = (nodes: CategoryTreeNode[]) => {
+      for (const node of nodes) {
+        if (this.hasCategoryChildren(node)) {
+          ids.add(node.id);
+        }
+        if (node.children && node.children.length > 0) {
+          collect(node.children);
+        }
+      }
+    };
+    collect(this.categoryTree());
+    this.expandedCategoryNodeIds.set(ids);
+  }
+
+  collapseAllTreeNodes(): void {
+    if (this.activeTreeTab() === 'physical') {
+      this.expandedPhysicalNodeIds.set(new Set());
+    } else {
+      this.expandedCategoryNodeIds.set(new Set());
+    }
+  }
+
+  private toggleNodeInSet(state: WritableSignal<Set<string>>, id: string, event?: Event): void {
+    event?.stopPropagation();
+    state.update((current) => {
+      const next = new Set(current);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  }
+
   // Tree Node Selection Handlers
   filterByDatabase(databaseName: string): void {
     this.selectedDatabase = databaseName;
@@ -13345,7 +13632,28 @@ export class CatalogExplorerComponent implements OnInit {
     this.tableSpecificIndexes.set(null);
   }
 
-  // AI Suggestion Approvals
+  // AI Suggestion Generation & Approvals
+  async generateAiDescriptions(tableId: string): Promise<void> {
+    if (this.isGeneratingAi()) return;
+    this.isGeneratingAi.set(true);
+    try {
+      const updated = await this.store.generateAiDescriptions(tableId);
+      this.selectedTable.set(updated);
+      this.showToast(
+        'ظ¾غŒط´ظ†ظ‡ط§ط¯ظ‡ط§غŒ ظ‡ظˆط´ ظ…طµظ†ظˆط¹غŒ ط¨ط§ ظ…ظˆظپظ‚غŒطھ طھظˆظ„غŒط¯ ط´ط¯. ط¨ط±ط§غŒ ط§ط¹ظ…ط§ظ„ ظ†ظ‡ط§غŒغŒطŒ ظ¾غŒط´ظ†ظ‡ط§ط¯ظ‡ط§ ط±ط§ ط¨ط±ط±ط³غŒ ظˆ طھط§غŒغŒط¯ ع©ظ†غŒط¯.',
+        'success'
+      );
+    } catch (err: any) {
+      const detail = typeof err?.error?.detail === 'string' ? err.error.detail : '';
+      this.showToast(
+        detail || 'ط®ط·ط§ ط¯ط± ط§ط±طھط¨ط§ط· ط¨ط§ ط³ط±ظˆغŒط³ ظ‡ظˆط´ ظ…طµظ†ظˆط¹غŒ (Ollama). ظ„ط·ظپط§ظ‹ ط§ط² ط§ط¬ط±ط§غŒ ط³ط±ظˆغŒط³ Ollama ط§ط·ظ…غŒظ†ط§ظ† ط­ط§طµظ„ ع©ظ†غŒط¯.',
+        'error'
+      );
+    } finally {
+      this.isGeneratingAi.set(false);
+    }
+  }
+
   async approveAiTableDescription(tableId: string): Promise<void> {
     try {
       const updated = await this.store.approveAiTableDescription(tableId);
@@ -23691,22 +23999,6 @@ export * from './executive-dashboard.component';
 
           <!-- Save Button Bar -->
           <div class="form-actions">
-            @if (selectedDatabase()) {
-              <button
-                type="button"
-                class="btn btn-primary save-btn"
-                [disabled]="scheduleForm.invalid || isSavingSchedule()"
-                (click)="saveSchedule()"
-              >
-                @if (isSavingSchedule()) {
-                  <span class="spinner-small"></span>
-                  ط¯ط± ط­ط§ظ„ ط°ط®غŒط±ظ‡ طھط؛غŒغŒط±ط§طھ...
-                } @else {
-                  <span>ًں’¾</span>
-                  ط°ط®غŒط±ظ‡ طھظ†ط¸غŒظ…ط§طھ ط²ظ…ط§ظ†â€Œط¨ظ†ط¯غŒ
-                }
-              </button>
-            }
             @if (selectedConnectionIds().size > 0) {
               <button
                 type="button"
@@ -23720,6 +24012,21 @@ export * from './executive-dashboard.component';
                 } @else {
                   <span>âڑ،</span>
                   ط°ط®غŒط±ظ‡ ط²ظ…ط§ظ†â€Œط¨ظ†ط¯غŒ ع¯ط±ظˆظ‡غŒ ({{ selectedConnectionIds().size }} ظ¾ط§غŒع¯ط§ظ‡ ط¯ط§ط¯ظ‡)
+                }
+              </button>
+            } @else if (selectedDatabase()) {
+              <button
+                type="button"
+                class="btn btn-primary save-btn"
+                [disabled]="scheduleForm.invalid || isSavingSchedule()"
+                (click)="saveSchedule()"
+              >
+                @if (isSavingSchedule()) {
+                  <span class="spinner-small"></span>
+                  ط¯ط± ط­ط§ظ„ ط°ط®غŒط±ظ‡ طھط؛غŒغŒط±ط§طھ...
+                } @else {
+                  <span>ًں’¾</span>
+                  ط°ط®غŒط±ظ‡ طھظ†ط¸غŒظ…ط§طھ ط²ظ…ط§ظ†â€Œط¨ظ†ط¯غŒ
                 }
               </button>
             }
@@ -23742,6 +24049,7 @@ import {
 import { CommonModule } from '@angular/common';
 import { FormsModule, ReactiveFormsModule, FormBuilder, Validators } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
+import { Router } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { cronValidator } from '../connections/validators/cron.validator';
 import { DatabaseConnection } from '../connections/models/connection.models';
@@ -23800,6 +24108,7 @@ export interface CronPreset {
 export class ScheduleManagementComponent implements OnInit {
   private readonly http = inject(HttpClient);
   private readonly fb = inject(FormBuilder);
+  private readonly router = inject(Router);
 
   // States
   readonly isLoadingTree = signal<boolean>(false);
@@ -24215,10 +24524,7 @@ export class ScheduleManagementComponent implements OnInit {
             `ط²ظ…ط§ظ†â€Œط¨ظ†ط¯غŒ ع¯ط±ظˆظ‡غŒ ط¨ط±ط§غŒ ${res.updated_count} ظ¾ط§غŒع¯ط§ظ‡ ط¯ط§ط¯ظ‡ ط¨ط§ ظ…ظˆظپظ‚غŒطھ ط°ط®غŒط±ظ‡ ط´ط¯.`,
             'success'
           );
-          const currentDb = this.selectedDatabase();
-          if (currentDb && this.selectedConnectionIds().has(currentDb.id)) {
-            this.selectDatabase(currentDb);
-          }
+          this.router.navigate(['/sync-monitor']);
         },
         error: (err) => {
           this.isBatchSaving.set(false);
@@ -25955,7 +26261,7 @@ export class SyncJobDiagnosticModalComponent implements OnChanges {
             </div>
 
             <div class="queue-items-grid">
-              @for (job of queueStatus()!.queued_jobs; track job.id) {
+              @for (job of paginatedQueuedJobs(); track job.id) {
                 <div class="queue-job-item item-queued" [class.item-promoted]="(job.priority || 0) >= 10">
                   <div class="queue-position-badge">
                     <span class="pos-num">ظ†ظˆط¨طھ {{ job.queue_position }}</span>
@@ -26010,6 +26316,15 @@ export class SyncJobDiagnosticModalComponent implements OnChanges {
                 </div>
               }
             </div>
+
+            <app-pagination
+              [totalItems]="queueStatus()!.queued_jobs.length"
+              [currentPage]="queueCurrentPage()"
+              [pageSize]="queuePageSize()"
+              [pageSizes]="[5, 10, 20, 50]"
+              (pageChange)="queueCurrentPage.set($event)"
+              (pageSizeChange)="onQueuePageSizeChange($event)"
+            ></app-pagination>
           </div>
         }
       }
@@ -26378,8 +26693,24 @@ export class SyncMonitorComponent implements OnInit, OnDestroy {
 
   // Live Queue & Out-of-order execution states
   readonly queueStatus = signal<SyncQueueStatusResponse | null>(null);
+  readonly queueCurrentPage = signal<number>(1);
+  readonly queuePageSize = signal<number>(5);
   readonly isExpeditingJobId = signal<string | null>(null);
   readonly isCancellingJobId = signal<string | null>(null);
+
+  readonly paginatedQueuedJobs = computed<SyncJobQueueItem[]>(() => {
+    const all = this.queueStatus()?.queued_jobs ?? [];
+    const size = this.queuePageSize();
+    const totalPages = Math.max(1, Math.ceil(all.length / size));
+    const safePage = Math.min(Math.max(1, this.queueCurrentPage()), totalPages);
+    const start = (safePage - 1) * size;
+    return all.slice(start, start + size);
+  });
+
+  onQueuePageSizeChange(newSize: number): void {
+    this.queuePageSize.set(newSize);
+    this.queueCurrentPage.set(1);
+  }
 
   // Batch Expedite Modal state
   readonly showBatchModal = signal<boolean>(false);
@@ -29125,12 +29456,54 @@ export interface DiffSideBySideRow {
   }[];
 }
 
+export interface DatabaseSnapshotPoint {
+  timestamp: string;
+  label: string;
+  source: 'SYNC_JOB' | 'SNAPSHOT' | string;
+  sync_job_id?: string | null;
+  tables_count: number;
+  changes_count: number;
+}
+
+export type TableChangeStatus = 'ADDED' | 'DROPPED' | 'MODIFIED';
+
+export interface DatabaseTableDiffItem {
+  table_id: string;
+  schema_name: string;
+  table_name: string;
+  change_status: TableChangeStatus;
+  v1_version_num?: number | null;
+  v2_version_num?: number | null;
+  added_columns: ColumnSnapshot[];
+  removed_columns: ColumnSnapshot[];
+  modified_columns: ModifiedColumnItem[];
+}
+
+export interface DatabaseVersionDiffResponse {
+  connection_id: string;
+  v1_ts: string;
+  v2_ts: string;
+  added_tables_count: number;
+  dropped_tables_count: number;
+  modified_tables_count: number;
+  unchanged_tables_count: number;
+  total_column_changes: number;
+  tables: DatabaseTableDiffItem[];
+}
+
 
 === FILE: D:\datacatalog\frontend\src\app\features\versioning\services\version.service.ts ===
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, map } from 'rxjs';
-import { TableVersionItem, VersionDiffResponse } from '../models/version.models';
+import {
+  DatabaseSnapshotPoint,
+  DatabaseVersionDiffResponse,
+  TableVersionItem,
+  VersionDiffResponse,
+} from '../models/version.models';
+import { CategoryTreeNode } from '../../catalog/models/catalog.models';
+import { DatabaseConnection } from '../../connections/models/connection.models';
 
 @Injectable({
   providedIn: 'root',
@@ -29145,6 +29518,49 @@ export class VersionService {
   getTables(): Observable<Array<{ id: string; name: string; schema_name?: string }>> {
     return this.http.get<{ items: Array<{ id: string; name: string; schema_name?: string }> }>('/api/v1/search?q=').pipe(
       map(res => res?.items || [])
+    );
+  }
+
+  /**
+   * Retrieves all database connections for database-centric version comparison.
+   */
+  getConnections(): Observable<DatabaseConnection[]> {
+    return this.http.get<DatabaseConnection[]>('/api/v1/connections');
+  }
+
+  /**
+   * Retrieves hierarchical category tree with assigned databases.
+   */
+  getCategoryTree(): Observable<CategoryTreeNode[]> {
+    return this.http.get<CategoryTreeNode[]>('/api/v1/categories/tree');
+  }
+
+  /**
+   * Retrieves chronological snapshot points for a database connection.
+   */
+  getConnectionVersions(connectionId: string): Observable<DatabaseSnapshotPoint[]> {
+    return this.http.get<DatabaseSnapshotPoint[]>(`/api/v1/connections/${connectionId}/versions`);
+  }
+
+  /**
+   * Compares database-wide schema versions between two timestamps.
+   */
+  compareConnectionVersions(
+    connectionId: string,
+    v1Ts: string,
+    v2Ts: string,
+    schemaName?: string
+  ): Observable<DatabaseVersionDiffResponse> {
+    let params = new HttpParams()
+      .set('v1_ts', v1Ts)
+      .set('v2_ts', v2Ts);
+    if (schemaName) {
+      params = params.set('schema_name', schemaName);
+    }
+
+    return this.http.get<DatabaseVersionDiffResponse>(
+      `/api/v1/connections/${connectionId}/versions/compare`,
+      { params }
     );
   }
 
@@ -29289,7 +29705,870 @@ export class VersionService {
   font-weight: 600;
 }
 
+/* --- Database-Centric Version Comparison Layout --- */
+.db-versions-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 1.5rem 2rem 3rem;
+  background: #f8fafc;
+  min-height: 100%;
+  direction: rtl;
+  font-family: var(--font-family-sans, 'Vazirmatn', sans-serif);
+}
+
+.db-page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.db-page-title {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.db-page-subtitle {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+  color: #64748b;
+}
+
+.db-split-container {
+  display: grid;
+  grid-template-columns: 310px 1fr;
+  gap: 1.25rem;
+  align-items: start;
+}
+
+@media (max-width: 1024px) {
+  .db-split-container {
+    grid-template-columns: 1fr;
+  }
+}
+
+.card {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+}
+
+.sidebar-tree-pane {
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-height: calc(100vh - 170px);
+  overflow: hidden;
+}
+
+.pane-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pane-title-group {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.pane-icon {
+  color: #0284c7;
+}
+
+.pane-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.pane-badge {
+  font-size: 0.75rem;
+  background: #f1f5f9;
+  color: #475569;
+  padding: 0.15rem 0.5rem;
+  border-radius: 9999px;
+  font-weight: 600;
+}
+
+.tree-filter-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.filter-input-group {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.filter-input-group .input-icon {
+  position: absolute;
+  right: 0.65rem;
+  color: #94a3b8;
+  font-size: 0.8rem;
+}
+
+.filter-input-group .sidebar-filter-input {
+  padding-right: 1.9rem;
+}
+
+.filter-row {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.sidebar-filter-input,
+.sidebar-filter-select {
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.375rem;
+  font-size: 0.8rem;
+  background: #fff;
+  color: #1e293b;
+  font-family: inherit;
+}
+
+.filter-row .sidebar-filter-input,
+.filter-row .sidebar-filter-select {
+  flex: 1 1 110px;
+}
+
+.td-ltr {
+  direction: ltr;
+  text-align: left;
+}
+
+.btn-clear-tree-filters {
+  padding: 0.35rem 0.6rem;
+  border: 1px solid #fca5a5;
+  background: #fef2f2;
+  color: #b91c1c;
+  border-radius: 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tree-scroll-container {
+  overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding-left: 0.25rem;
+}
+
+.tree-loading,
+.tree-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 1.5rem 0.75rem;
+  color: #64748b;
+  font-size: 0.82rem;
+  text-align: center;
+}
+
+.tree-category-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.tree-category-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  border: none;
+  background: #f8fafc;
+  border-radius: 0.375rem;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #334155;
+  text-align: right;
+}
+
+.tree-category-btn:hover {
+  background: #f1f5f9;
+}
+
+.cat-count {
+  margin-right: auto;
+  font-size: 0.72rem;
+  color: #64748b;
+  background: #e2e8f0;
+  padding: 0.05rem 0.4rem;
+  border-radius: 9999px;
+}
+
+.tree-category-children {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding-right: 0.75rem;
+}
+
+.tree-db-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 0.375rem;
+  cursor: pointer;
+  text-align: right;
+  font-family: inherit;
+}
+
+.tree-db-item:hover {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+}
+
+.tree-db-item.active {
+  background: #eff6ff;
+  border-color: #3b82f6;
+}
+
+.db-engine-tag {
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.25rem;
+  background: #e0f2fe;
+  color: #0369a1;
+  flex-shrink: 0;
+}
+
+.db-item-info {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.db-item-name {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.db-item-host {
+  font-size: 0.7rem;
+  color: #64748b;
+}
+
+.db-diff-main {
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.db-selected-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.db-selected-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.db-selected-title {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.db-engine-pill {
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.15rem 0.5rem;
+  border-radius: 0.25rem;
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.db-host-pill {
+  font-size: 0.78rem;
+  color: #475569;
+  background: #f1f5f9;
+  padding: 0.15rem 0.5rem;
+  border-radius: 0.25rem;
+}
+
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+@media (max-width: 900px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.9rem 1rem;
+  border-radius: 0.5rem;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.kpi-card.kpi-added {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+  color: #166534;
+}
+
+.kpi-card.kpi-dropped {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+
+.kpi-card.kpi-modified {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.kpi-card.kpi-columns {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1e40af;
+}
+
+.kpi-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.kpi-value {
+  font-size: 1.5rem;
+  font-weight: 800;
+}
+
+.db-diff-table-wrapper {
+  overflow-x: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.5rem;
+}
+
+.db-diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  text-align: right;
+}
+
+.db-diff-table th {
+  padding: 0.7rem 0.9rem;
+  background: #f8fafc;
+  border-bottom: 2px solid #e2e8f0;
+  font-weight: 600;
+  color: #334155;
+}
+
+.db-diff-row {
+  border-bottom: 1px solid #e2e8f0;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+
+.db-diff-row:hover {
+  background: #f8fafc;
+}
+
+.db-diff-row td {
+  padding: 0.7rem 0.9rem;
+}
+
+.col-expand {
+  width: 36px;
+  text-align: center;
+}
+
+.expand-chevron {
+  font-size: 0.9rem;
+  color: #64748b;
+}
+
+.table-col-counts {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.db-diff-detail-cell {
+  background: #f8fafc;
+  padding: 0.9rem 1.25rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.table-detail-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.detail-heading {
+  margin: 0 0 0.35rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.detail-col-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.detail-col-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.55rem;
+  border-radius: 0.375rem;
+  font-size: 0.78rem;
+  border: 1px solid #cbd5e1;
+  background: #fff;
+}
+
+.chip-added {
+  border-color: #86efac;
+  background: #f0fdf4;
+}
+
+.chip-removed {
+  border-color: #fca5a5;
+  background: #fef2f2;
+}
+
+.detail-mod-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.detail-mod-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.35rem 0.6rem;
+  background: #fff;
+  border: 1px solid #fde68a;
+  border-radius: 0.375rem;
+}
+
 === FILE: D:\datacatalog\frontend\src\app\features\versioning\version-diff.component.html ===
+@if (!isEmbeddedTableMode()) {
+  <div class="db-versions-page" dir="rtl">
+    <header class="db-page-header">
+      <div class="header-titles">
+        <h1 class="db-page-title">ظ…ظ‚ط§غŒط³ظ‡ ظ†ط³ط®ظ‡â€Œظ‡ط§غŒ ط§ط³ع©غŒظ…ط§ ط¯ط± ط³ط·ط­ ظ¾ط§غŒع¯ط§ظ‡â€Œط¯ط§ط¯ظ‡</h1>
+        <p class="db-page-subtitle">
+          ط§ظ†طھط®ط§ط¨ ظ¾ط§غŒع¯ط§ظ‡ ط¯ط§ط¯ظ‡ ط§ط² ط¯ط±ط®طھظˆط§ط±ظ‡ ظˆ ظ…ظ‚ط§غŒط³ظ‡ طھط؛غŒغŒط±ط§طھ ط³ط§ط®طھط§ط±غŒ ط¬ط¯ط§ظˆظ„ ظˆ ط³طھظˆظ†â€Œظ‡ط§ ط¨غŒظ† ط¯ظˆ ظ†ظ‚ط·ظ‡ ط²ظ…ط§ظ†غŒ
+        </p>
+      </div>
+    </header>
+
+    <div class="db-split-container">
+      <!-- Right Sidebar: Category -> Database Tree -->
+      <aside class="sidebar-tree-pane card">
+        <div class="pane-header">
+          <div class="pane-title-group">
+            <i class="pi pi-sitemap pane-icon"></i>
+            <h2 class="pane-title">ط¯ط±ط®طھظˆط§ط±ظ‡ ظ¾ط§غŒع¯ط§ظ‡â€Œظ‡ط§غŒ ط¯ط§ط¯ظ‡</h2>
+          </div>
+          <span class="pane-badge">{{ totalFilteredDatabasesCount() }} ظ¾ط§غŒع¯ط§ظ‡ ط¯ط§ط¯ظ‡</span>
+        </div>
+
+        <div class="tree-filter-panel">
+          <div class="filter-input-group">
+            <i class="pi pi-search input-icon"></i>
+            <input
+              type="text"
+              class="sidebar-filter-input"
+              placeholder="ظ†ط§ظ… ط§طھطµط§ظ„ غŒط§ ط¯غŒطھط§ط¨غŒط³..."
+              [ngModel]="quickTreeSearch()"
+              (ngModelChange)="quickTreeSearch.set($event)"
+            />
+          </div>
+
+          <div class="filter-row">
+            <input
+              type="text"
+              class="sidebar-filter-input td-ltr"
+              placeholder="IP / ظ‡ط§ط³طھ..."
+              [ngModel]="hostTreeSearch()"
+              (ngModelChange)="hostTreeSearch.set($event)"
+            />
+            <select
+              class="sidebar-filter-select"
+              [ngModel]="filterEngineType()"
+              (ngModelChange)="filterEngineType.set($event)"
+            >
+              <option value="">ظ‡ظ…ظ‡ ظ…ظˆطھظˆط±ظ‡ط§</option>
+              <option value="POSTGRESQL">PostgreSQL</option>
+              <option value="MSSQL">MSSQL</option>
+              <option value="ORACLE">Oracle</option>
+              <option value="MYSQL">MySQL</option>
+              <option value="CLICKHOUSE">ClickHouse</option>
+              <option value="MONGODB">MongoDB</option>
+            </select>
+
+            @if (hasActiveTreeFilters()) {
+              <button
+                type="button"
+                class="btn-clear-tree-filters"
+                (click)="clearTreeFilters()"
+                title="ظ¾ط§ع©ط³ط§ط²غŒ ظپغŒظ„طھط±ظ‡ط§"
+              >
+                ظ¾ط§ع©ط³ط§ط²غŒ
+              </button>
+            }
+          </div>
+        </div>
+
+        <div class="tree-scroll-container">
+          @if (isLoadingTree()) {
+            <div class="tree-loading">
+              <div class="spinner"></div>
+              <span>ط¯ط± ط­ط§ظ„ ط¨ط§ط±ع¯ط°ط§ط±غŒ ط¯ط±ط®طھظˆط§ط±ظ‡...</span>
+            </div>
+          } @else if (displayTree().length === 0 && !uncategorizedNode()) {
+            <div class="tree-empty">
+              <span>ظ¾ط§غŒع¯ط§ظ‡ ط¯ط§ط¯ظ‡â€Œط§غŒ ط¨ط§ ط§غŒظ† ظپغŒظ„طھط±ظ‡ط§ غŒط§ظپطھ ظ†ط´ط¯.</span>
+            </div>
+          } @else {
+            <ng-template #catBranch let-nodes="nodes">
+              @for (cat of nodes; track cat.id) {
+                <div class="tree-category-group">
+                  <button
+                    type="button"
+                    class="tree-category-btn"
+                    (click)="toggleCategory(cat.id)"
+                  >
+                    <span class="cat-chevron">{{ isCategoryExpanded(cat.id) ? 'â–¾' : 'â—‚' }}</span>
+                    <span class="cat-name">{{ cat.name }}</span>
+                    <span class="cat-count">{{ cat.totalDatabasesCount }}</span>
+                  </button>
+
+                  @if (isCategoryExpanded(cat.id)) {
+                    <div class="tree-category-children">
+                      @for (conn of cat.connections; track conn.id) {
+                        <button
+                          type="button"
+                          class="tree-db-item"
+                          [class.active]="selectedConnection()?.id === conn.id"
+                          (click)="selectConnection(conn)"
+                        >
+                          <span class="db-engine-tag">{{ conn.engine_type }}</span>
+                          <span class="db-item-info">
+                            <span class="db-item-name">{{ conn.name }}</span>
+                            <span class="db-item-host mono-font" dir="ltr">{{ conn.host }}:{{ conn.port }}</span>
+                          </span>
+                        </button>
+                      }
+                      @if (cat.children.length > 0) {
+                        <ng-container
+                          *ngTemplateOutlet="catBranch; context: { nodes: cat.children }"
+                        ></ng-container>
+                      }
+                    </div>
+                  }
+                </div>
+              }
+            </ng-template>
+
+            <ng-container
+              *ngTemplateOutlet="catBranch; context: { nodes: displayTree() }"
+            ></ng-container>
+
+            @if (uncategorizedNode(); as uncat) {
+              <ng-container
+                *ngTemplateOutlet="catBranch; context: { nodes: [uncat] }"
+              ></ng-container>
+            }
+          }
+        </div>
+      </aside>
+
+      <!-- Main Area: Database Version Comparison -->
+      <main class="db-diff-main card">
+        @if (!selectedConnection()) {
+          <div class="diff-empty-state">
+            <h4>غŒع© ظ¾ط§غŒع¯ط§ظ‡ ط¯ط§ط¯ظ‡ ط§ظ†طھط®ط§ط¨ ع©ظ†غŒط¯</h4>
+            <p>ط¨ط±ط§غŒ ظ…ط´ط§ظ‡ط¯ظ‡ ظˆ ظ…ظ‚ط§غŒط³ظ‡ طھط؛غŒغŒط±ط§طھ ط§ط³ع©غŒظ…ط§طŒ غŒع© ظ¾ط§غŒع¯ط§ظ‡ ط¯ط§ط¯ظ‡ ط±ط§ ط§ط² ط¯ط±ط®طھظˆط§ط±ظ‡ ط³ظ…طھ ط±ط§ط³طھ ط§ظ†طھط®ط§ط¨ ظ†ظ…ط§غŒغŒط¯.</p>
+          </div>
+        } @else {
+          <div class="db-selected-header">
+            <div class="db-selected-meta">
+              <h2 class="db-selected-title">{{ selectedConnection()!.name }}</h2>
+              <span class="db-engine-pill">{{ selectedConnection()!.engine_type }}</span>
+              <span class="db-host-pill mono-font" dir="ltr">
+                {{ selectedConnection()!.host }}:{{ selectedConnection()!.port }} / {{ selectedConnection()!.database_name }}
+              </span>
+            </div>
+          </div>
+
+          <div class="version-selector-toolbar">
+            <div class="toolbar-group">
+              <label for="db-v1-select" class="toolbar-label">ظ†ط³ط®ظ‡ / ط²ظ…ط§ظ† ظ…ط¨ط¯ط§:</label>
+              <select
+                id="db-v1-select"
+                class="form-select mono-font"
+                [ngModel]="selectedV1Ts()"
+                (ngModelChange)="selectedV1Ts.set($event)"
+                [disabled]="isLoadingDbSnapshots() || snapshotPoints().length === 0"
+              >
+                @for (pt of snapshotPoints(); track pt.timestamp) {
+                  <option [value]="pt.timestamp">
+                    {{ pt.timestamp | date:'yyyy-MM-dd HH:mm:ss' }} â€” {{ pt.label }} ({{ pt.tables_count }} ط¬ط¯ظˆظ„)
+                  </option>
+                }
+              </select>
+            </div>
+
+            <div class="toolbar-group">
+              <label for="db-v2-select" class="toolbar-label">ظ†ط³ط®ظ‡ / ط²ظ…ط§ظ† ظ…ظ‚طµط¯:</label>
+              <select
+                id="db-v2-select"
+                class="form-select mono-font"
+                [ngModel]="selectedV2Ts()"
+                (ngModelChange)="selectedV2Ts.set($event)"
+                [disabled]="isLoadingDbSnapshots() || snapshotPoints().length === 0"
+              >
+                @for (pt of snapshotPoints(); track pt.timestamp) {
+                  <option [value]="pt.timestamp">
+                    {{ pt.timestamp | date:'yyyy-MM-dd HH:mm:ss' }} â€” {{ pt.label }} ({{ pt.tables_count }} ط¬ط¯ظˆظ„)
+                  </option>
+                }
+              </select>
+            </div>
+
+            <div class="toolbar-group">
+              <label for="db-table-filter" class="toolbar-label">ظپغŒظ„طھط± ط¬ط¯ظˆظ„ (ط§ط®طھغŒط§ط±غŒ):</label>
+              <input
+                id="db-table-filter"
+                type="text"
+                class="form-select"
+                placeholder="ظ†ط§ظ… ط¬ط¯ظˆظ„ غŒط§ ط§ط³ع©غŒظ…ط§..."
+                [ngModel]="tableFilterTerm()"
+                (ngModelChange)="tableFilterTerm.set($event)"
+              />
+            </div>
+
+            <div class="toolbar-group toolbar-btn-group">
+              <button
+                type="button"
+                class="btn-compare"
+                (click)="triggerDatabaseComparison()"
+                [disabled]="isLoadingDbDiff() || !selectedV1Ts() || !selectedV2Ts()"
+              >
+                ًں”„ ظ…ظ‚ط§غŒط³ظ‡ طھط؛غŒغŒط±ط§طھ
+              </button>
+            </div>
+          </div>
+
+          @if (isLoadingDbSnapshots() || isLoadingDbDiff()) {
+            <div class="diff-loading-state" role="status">
+              <div class="spinner"></div>
+              <span>ط¯ط± ط­ط§ظ„ طھط­ظ„غŒظ„ ظˆ ظ…ظ‚ط§غŒط³ظ‡ ط§ط³ع©غŒظ…ط§غŒ ظ¾ط§غŒع¯ط§ظ‡ ط¯ط§ط¯ظ‡...</span>
+            </div>
+          } @else if (dbErrorMessage()) {
+            <div class="diff-error-banner" role="alert">
+              <span class="error-icon">âڑ </span>
+              <span>{{ dbErrorMessage() }}</span>
+            </div>
+          } @else if (snapshotPoints().length === 0) {
+            <div class="diff-empty-state">
+              <h4>ط§ط³ظ†ظ¾â€Œط´ط§طھغŒ ط¨ط±ط§غŒ ط§غŒظ† ظ¾ط§غŒع¯ط§ظ‡ ط¯ط§ط¯ظ‡ ط«ط¨طھ ظ†ط´ط¯ظ‡ ط§ط³طھ</h4>
+              <p>ظ¾ط³ ط§ط² ط§ط¬ط±ط§غŒ ط§ظˆظ„غŒظ† ظ‡ظ…ع¯ط§ظ…â€Œط³ط§ط²غŒ ظ…طھط§ط¯ط§ط¯ظ‡طŒ ظ†ظ‚ط§ط· ط²ظ…ط§ظ†غŒ ط§ط³ع©غŒظ…ط§ ط¯ط± ط§غŒظ† ط¨ط®ط´ ظ†ظ…ط§غŒط´ ط¯ط§ط¯ظ‡ ظ…غŒâ€Œط´ظˆظ†ط¯.</p>
+            </div>
+          } @else if (dbDiff(); as diff) {
+            <!-- 4 Summary KPI Cards -->
+            <div class="kpi-grid">
+              <div class="kpi-card kpi-added">
+                <span class="kpi-label">ط¬ط¯ط§ظˆظ„ ط§ط¶ط§ظپظ‡â€Œط´ط¯ظ‡</span>
+                <strong class="kpi-value">{{ diff.added_tables_count }}</strong>
+              </div>
+              <div class="kpi-card kpi-dropped">
+                <span class="kpi-label">ط¬ط¯ط§ظˆظ„ ط­ط°ظپâ€Œط´ط¯ظ‡</span>
+                <strong class="kpi-value">{{ diff.dropped_tables_count }}</strong>
+              </div>
+              <div class="kpi-card kpi-modified">
+                <span class="kpi-label">ط¬ط¯ط§ظˆظ„ طھط؛غŒغŒط±غŒط§ظپطھظ‡</span>
+                <strong class="kpi-value">{{ diff.modified_tables_count }}</strong>
+              </div>
+              <div class="kpi-card kpi-columns">
+                <span class="kpi-label">ع©ظ„ طھط؛غŒغŒط±ط§طھ ط³طھظˆظ†â€Œظ‡ط§</span>
+                <strong class="kpi-value">{{ diff.total_column_changes }}</strong>
+              </div>
+            </div>
+
+            <!-- Expandable Changed Tables List -->
+            @if (filteredDbDiffTables().length === 0) {
+              <div class="diff-empty-state">
+                <div class="empty-icon">âœ“</div>
+                <h4>طھط؛غŒغŒط±غŒ ط¨غŒظ† ط¯ظˆ ط²ظ…ط§ظ† ط§ظ†طھط®ط§ط¨â€Œط´ط¯ظ‡ غŒط§ظپطھ ظ†ط´ط¯</h4>
+                <p>ط³ط§ط®طھط§ط± ط¬ط¯ط§ظˆظ„ ظ…ط¬ط§ط² ط¯ط± ظ‡ط± ط¯ظˆ ظ†ظ‚ط·ظ‡ ط²ظ…ط§ظ†غŒ غŒع©ط³ط§ظ† ط§ط³طھ.</p>
+              </div>
+            } @else {
+              <div class="db-diff-table-wrapper">
+                <table class="db-diff-table">
+                  <thead>
+                    <tr>
+                      <th class="col-expand"></th>
+                      <th>ط§ط³ع©غŒظ…ط§</th>
+                      <th>ظ†ط§ظ… ط¬ط¯ظˆظ„</th>
+                      <th>ظˆط¶ط¹غŒطھ طھط؛غŒغŒط±</th>
+                      <th>طھط؛غŒغŒط±ط§طھ ط³طھظˆظ†â€Œظ‡ط§</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (tbl of filteredDbDiffTables(); track tbl.table_id) {
+                      <tr
+                        class="db-diff-row"
+                        [class.row-added]="tbl.change_status === 'ADDED'"
+                        [class.row-dropped]="tbl.change_status === 'DROPPED'"
+                        [class.row-modified]="tbl.change_status === 'MODIFIED'"
+                        (click)="toggleTableExpand(tbl.table_id)"
+                      >
+                        <td class="col-expand">
+                          <span class="expand-chevron">{{ isTableExpanded(tbl.table_id) ? 'â–¾' : 'â–¸' }}</span>
+                        </td>
+                        <td class="mono-font">{{ tbl.schema_name }}</td>
+                        <td class="mono-font cell-name">{{ tbl.table_name }}</td>
+                        <td>
+                          @if (tbl.change_status === 'ADDED') {
+                            <span class="diff-badge badge-green">ADDED</span>
+                          } @else if (tbl.change_status === 'DROPPED') {
+                            <span class="diff-badge badge-red">DROPPED</span>
+                          } @else {
+                            <span class="diff-badge badge-amber">MODIFIED</span>
+                          }
+                        </td>
+                        <td>
+                          <div class="table-col-counts">
+                            @if (tbl.added_columns.length > 0) {
+                              <span class="summary-badge badge-green">+{{ tbl.added_columns.length }}</span>
+                            }
+                            @if (tbl.removed_columns.length > 0) {
+                              <span class="summary-badge badge-red">-{{ tbl.removed_columns.length }}</span>
+                            }
+                            @if (tbl.modified_columns.length > 0) {
+                              <span class="summary-badge badge-amber">~{{ tbl.modified_columns.length }}</span>
+                            }
+                          </div>
+                        </td>
+                      </tr>
+
+                      @if (isTableExpanded(tbl.table_id)) {
+                        <tr class="db-diff-detail-row">
+                          <td colspan="5" class="db-diff-detail-cell">
+                            <div class="table-detail-panel">
+                              @if (tbl.added_columns.length > 0) {
+                                <div class="detail-group">
+                                  <h5 class="detail-heading heading-added">ط³طھظˆظ†â€Œظ‡ط§غŒ ط§ط¶ط§ظپظ‡â€Œط´ط¯ظ‡ ({{ tbl.added_columns.length }})</h5>
+                                  <div class="detail-col-list">
+                                    @for (col of tbl.added_columns; track col.name) {
+                                      <span class="detail-col-chip chip-added">
+                                        <span class="mono-font">{{ col.name }}</span>
+                                        <span class="type-tag">{{ col.data_type }}</span>
+                                        @if (col.is_primary_key) { <span class="pk-badge">PK</span> }
+                                        @if (col.is_foreign_key) { <span class="fk-badge">FK</span> }
+                                        @if (col.is_nullable === false) { <span class="not-null-badge">NOT NULL</span> }
+                                      </span>
+                                    }
+                                  </div>
+                                </div>
+                              }
+
+                              @if (tbl.removed_columns.length > 0) {
+                                <div class="detail-group">
+                                  <h5 class="detail-heading heading-removed">ط³طھظˆظ†â€Œظ‡ط§غŒ ط­ط°ظپâ€Œط´ط¯ظ‡ ({{ tbl.removed_columns.length }})</h5>
+                                  <div class="detail-col-list">
+                                    @for (col of tbl.removed_columns; track col.name) {
+                                      <span class="detail-col-chip chip-removed">
+                                        <span class="mono-font">{{ col.name }}</span>
+                                        <span class="type-tag">{{ col.data_type }}</span>
+                                      </span>
+                                    }
+                                  </div>
+                                </div>
+                              }
+
+                              @if (tbl.modified_columns.length > 0) {
+                                <div class="detail-group">
+                                  <h5 class="detail-heading heading-modified">ط³طھظˆظ†â€Œظ‡ط§غŒ طھط؛غŒغŒط±غŒط§ظپطھظ‡ ({{ tbl.modified_columns.length }})</h5>
+                                  <div class="detail-mod-list">
+                                    @for (mod of tbl.modified_columns; track mod.column_name) {
+                                      <div class="detail-mod-row">
+                                        <span class="mono-font cell-name">{{ mod.column_name }}</span>
+                                        <div class="attribute-diffs-container">
+                                          @for (attr of getAttributeDiffs(mod); track attr.attribute) {
+                                            <span class="attribute-diff-chip">
+                                              <span class="attr-name">{{ attr.attribute }}:</span>
+                                              <span class="old-attr">{{ attr.v1_val ?? 'null' }}</span>
+                                              <span class="attr-arrow">â‍”</span>
+                                              <span class="new-attr">{{ attr.v2_val ?? 'null' }}</span>
+                                            </span>
+                                          }
+                                        </div>
+                                      </div>
+                                    }
+                                  </div>
+                                </div>
+                              }
+                            </div>
+                          </td>
+                        </tr>
+                      }
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+          }
+        }
+      </main>
+    </div>
+  </div>
+} @else {
 <div class="version-diff-container">
   <!-- Top Selector Toolbar for Standalone Version Comparison -->
   @if (availableTables().length > 0) {
@@ -29651,6 +30930,7 @@ export class VersionService {
     }
   }
 </div>
+}
 
 === FILE: D:\datacatalog\frontend\src\app\features\versioning\version-diff.component.ts ===
 import {
@@ -29665,14 +30945,31 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { forkJoin, of } from 'rxjs';
+import { catchError } from 'rxjs/operators';
 import { VersionService } from './services/version.service';
 import {
   ColumnSnapshot,
+  DatabaseSnapshotPoint,
+  DatabaseTableDiffItem,
+  DatabaseVersionDiffResponse,
   DiffSideBySideRow,
   ModifiedColumnItem,
   TableVersionItem,
   VersionDiffResponse,
 } from './models/version.models';
+import { CategoryTreeNode } from '../catalog/models/catalog.models';
+import { DatabaseConnection } from '../connections/models/connection.models';
+
+export interface VersionTreeCategoryNode {
+  id: string;
+  name: string;
+  description?: string | null;
+  connections: DatabaseConnection[];
+  children: VersionTreeCategoryNode[];
+  hasMatchingDescendants: boolean;
+  totalDatabasesCount: number;
+}
 
 @Component({
   selector: 'app-version-diff',
@@ -29693,12 +30990,198 @@ export class VersionDiffComponent implements OnInit {
   readonly availableVersions = input<TableVersionItem[]>([]);
   readonly syncJobId = input<string | null>(null);
 
-  // Toolbar & Table Selection State
+  // Toolbar & Table Selection State (Legacy table-level mode)
   readonly availableTables = signal<Array<{ id: string; name: string; schema_name?: string }>>([]);
   readonly selectedTableId = signal<string>('');
   readonly tableVersions = signal<TableVersionItem[]>([]);
   readonly selectedV1 = signal<number>(1);
   readonly selectedV2 = signal<number>(2);
+
+  // Database-Centric Mode State
+  readonly isEmbeddedTableMode = computed<boolean>(() => {
+    return !!(this.diffData() || (this.tableId() && this.v1() !== null && this.v2() !== null));
+  });
+  readonly connections = signal<DatabaseConnection[]>([]);
+  readonly rawCategories = signal<CategoryTreeNode[]>([]);
+  readonly isLoadingTree = signal<boolean>(false);
+  readonly quickTreeSearch = signal<string>('');
+  readonly hostTreeSearch = signal<string>('');
+  readonly filterEngineType = signal<string>('');
+  readonly expandedCategories = signal<Set<string>>(new Set());
+
+  readonly selectedConnection = signal<DatabaseConnection | null>(null);
+  readonly snapshotPoints = signal<DatabaseSnapshotPoint[]>([]);
+  readonly selectedV1Ts = signal<string>('');
+  readonly selectedV2Ts = signal<string>('');
+  readonly tableFilterTerm = signal<string>('');
+  readonly dbDiff = signal<DatabaseVersionDiffResponse | null>(null);
+  readonly isLoadingDbSnapshots = signal<boolean>(false);
+  readonly isLoadingDbDiff = signal<boolean>(false);
+  readonly dbErrorMessage = signal<string | null>(null);
+  readonly expandedTableIds = signal<Set<string>>(new Set());
+
+  readonly hasActiveTreeFilters = computed<boolean>(() => {
+    return !!(
+      this.quickTreeSearch().trim() ||
+      this.hostTreeSearch().trim() ||
+      this.filterEngineType()
+    );
+  });
+
+  private matchesConnection(conn: DatabaseConnection): boolean {
+    const q = this.quickTreeSearch().trim().toLowerCase();
+    if (q) {
+      const nameMatch = conn.name.toLowerCase().includes(q);
+      const dbMatch = (conn.database_name || '').toLowerCase().includes(q);
+      if (!nameMatch && !dbMatch) return false;
+    }
+
+    const hostQ = this.hostTreeSearch().trim().toLowerCase();
+    if (hostQ) {
+      const hostMatch = (conn.host || '').toLowerCase().includes(hostQ);
+      if (!hostMatch) return false;
+    }
+
+    const engine = this.filterEngineType();
+    if (engine && conn.engine_type.toUpperCase() !== engine.toUpperCase()) {
+      return false;
+    }
+
+    return true;
+  }
+
+  readonly displayTree = computed<VersionTreeCategoryNode[]>(() => {
+    const rawCategories = this.rawCategories();
+    const allConns = this.connections();
+    const activeFilters = this.hasActiveTreeFilters();
+    const connMap = new Map<string, DatabaseConnection>(allConns.map((c) => [c.id, c]));
+
+    const buildCategoryNode = (cat: CategoryTreeNode): VersionTreeCategoryNode => {
+      const assigned: DatabaseConnection[] = [];
+      const seenIds = new Set<string>();
+
+      if (cat.databases) {
+        for (const dbInfo of cat.databases) {
+          const c = connMap.get(dbInfo.id);
+          if (c && !seenIds.has(c.id)) {
+            seenIds.add(c.id);
+            assigned.push(c);
+          }
+        }
+      }
+
+      for (const c of allConns) {
+        if (c.category_id === cat.id && !seenIds.has(c.id)) {
+          seenIds.add(c.id);
+          assigned.push(c);
+        }
+      }
+
+      const matchingConnections = activeFilters
+        ? assigned.filter((c) => this.matchesConnection(c))
+        : assigned;
+
+      const matchingChildren: VersionTreeCategoryNode[] = [];
+      for (const child of cat.children || []) {
+        const childNode = buildCategoryNode(child);
+        if (!activeFilters || childNode.hasMatchingDescendants || childNode.connections.length > 0) {
+          matchingChildren.push(childNode);
+        }
+      }
+
+      const hasMatch =
+        matchingConnections.length > 0 ||
+        matchingChildren.some((child) => child.hasMatchingDescendants || child.connections.length > 0);
+
+      const totalDbs =
+        assigned.length +
+        matchingChildren.reduce((acc, child) => acc + child.totalDatabasesCount, 0);
+
+      return {
+        id: cat.id,
+        name: cat.name,
+        description: cat.description,
+        connections: matchingConnections,
+        children: matchingChildren,
+        hasMatchingDescendants: hasMatch,
+        totalDatabasesCount: totalDbs,
+      };
+    };
+
+    const tree: VersionTreeCategoryNode[] = [];
+    for (const cat of rawCategories) {
+      const node = buildCategoryNode(cat);
+      if (!activeFilters || node.hasMatchingDescendants || node.connections.length > 0) {
+        tree.push(node);
+      }
+    }
+
+    return tree;
+  });
+
+  readonly uncategorizedNode = computed<VersionTreeCategoryNode | null>(() => {
+    const rawCategories = this.rawCategories();
+    const allConns = this.connections();
+    const activeFilters = this.hasActiveTreeFilters();
+
+    const assignedIds = new Set<string>();
+    const collectAssignedIds = (nodes: CategoryTreeNode[]) => {
+      for (const cat of nodes) {
+        if (cat.databases) {
+          for (const db of cat.databases) {
+            assignedIds.add(db.id);
+          }
+        }
+        if (cat.children) {
+          collectAssignedIds(cat.children);
+        }
+      }
+    };
+    collectAssignedIds(rawCategories);
+
+    for (const c of allConns) {
+      if (c.category_id) {
+        assignedIds.add(c.id);
+      }
+    }
+
+    const uncatConns = allConns.filter((c) => !assignedIds.has(c.id));
+    if (uncatConns.length === 0) return null;
+
+    const matchingUncat = activeFilters
+      ? uncatConns.filter((c) => this.matchesConnection(c))
+      : uncatConns;
+
+    if (activeFilters && matchingUncat.length === 0) return null;
+
+    return {
+      id: '__uncategorized__',
+      name: 'ظ¾ط§غŒع¯ط§ظ‡â€Œظ‡ط§غŒ ط¯ط§ط¯ظ‡ ط¯ط³طھظ‡â€Œط¨ظ†ط¯غŒâ€Œظ†ط´ط¯ظ‡',
+      description: null,
+      connections: matchingUncat,
+      children: [],
+      hasMatchingDescendants: matchingUncat.length > 0,
+      totalDatabasesCount: uncatConns.length,
+    };
+  });
+
+  readonly totalFilteredDatabasesCount = computed<number>(() => {
+    const allConns = this.connections();
+    if (!this.hasActiveTreeFilters()) return allConns.length;
+    return allConns.filter((c) => this.matchesConnection(c)).length;
+  });
+
+  readonly filteredDbDiffTables = computed<DatabaseTableDiffItem[]>(() => {
+    const diff = this.dbDiff();
+    if (!diff) return [];
+    const term = this.tableFilterTerm().trim().toLowerCase();
+    if (!term) return diff.tables;
+    return diff.tables.filter(
+      (t) =>
+        t.table_name.toLowerCase().includes(term) ||
+        t.schema_name.toLowerCase().includes(term)
+    );
+  });
 
   // State Signals
   readonly fetchedDiff = signal<VersionDiffResponse | null>(null);
@@ -29817,23 +31300,137 @@ export class VersionDiffComponent implements OnInit {
       this.selectedV2.set(ver2);
       this.loadDiff(tid, ver1, ver2);
     } else if (!this.diffData()) {
-      // Auto-fetch authorized tables and versions on standalone /versions route
-      if (typeof this.versionService.getTables === 'function') {
-        this.versionService.getTables().subscribe({
-          next: (tables) => {
-            if (tables && tables.length > 0) {
-              this.availableTables.set(tables);
-              // Prefer dim_customers if available, otherwise first table
-              const defaultTable =
-                tables.find((t) => t.name === 'dim_customers') || tables[0];
-              this.selectedTableId.set(defaultTable.id);
-              this.loadTableVersions(defaultTable.id);
-            }
-          },
-          error: () => {},
-        });
-      }
+      this.loadDatabaseTree();
     }
+  }
+
+  loadDatabaseTree(): void {
+    this.isLoadingTree.set(true);
+    forkJoin({
+      connections: this.versionService.getConnections().pipe(catchError(() => of([]))),
+      categories: this.versionService.getCategoryTree().pipe(catchError(() => of([]))),
+    }).subscribe({
+      next: ({ connections, categories }) => {
+        this.connections.set(connections);
+        this.rawCategories.set(categories);
+        const expanded = new Set<string>();
+        for (const cat of categories) {
+          expanded.add(cat.id);
+        }
+        expanded.add('__uncategorized__');
+        this.expandedCategories.set(expanded);
+        this.isLoadingTree.set(false);
+
+        if (connections.length > 0 && !this.selectedConnection()) {
+          this.selectConnection(connections[0]);
+        }
+      },
+      error: () => {
+        this.isLoadingTree.set(false);
+      },
+    });
+  }
+
+  clearTreeFilters(): void {
+    this.quickTreeSearch.set('');
+    this.hostTreeSearch.set('');
+    this.filterEngineType.set('');
+  }
+
+  toggleCategory(categoryId: string): void {
+    const next = new Set(this.expandedCategories());
+    if (next.has(categoryId)) {
+      next.delete(categoryId);
+    } else {
+      next.add(categoryId);
+    }
+    this.expandedCategories.set(next);
+  }
+
+  isCategoryExpanded(categoryId: string): boolean {
+    if (this.hasActiveTreeFilters()) return true;
+    return this.expandedCategories().has(categoryId);
+  }
+
+  selectConnection(conn: DatabaseConnection): void {
+    this.selectedConnection.set(conn);
+    this.dbDiff.set(null);
+    this.dbErrorMessage.set(null);
+    this.expandedTableIds.set(new Set());
+    this.loadConnectionSnapshots(conn.id);
+  }
+
+  loadConnectionSnapshots(connectionId: string): void {
+    this.isLoadingDbSnapshots.set(true);
+    this.snapshotPoints.set([]);
+    this.versionService.getConnectionVersions(connectionId).subscribe({
+      next: (points) => {
+        this.snapshotPoints.set(points);
+        this.isLoadingDbSnapshots.set(false);
+        if (points.length >= 2) {
+          const v1 = points[0].timestamp;
+          const v2 = points[points.length - 1].timestamp;
+          this.selectedV1Ts.set(v1);
+          this.selectedV2Ts.set(v2);
+          this.triggerDatabaseComparison();
+        } else if (points.length === 1) {
+          const v1 = points[0].timestamp;
+          this.selectedV1Ts.set(v1);
+          this.selectedV2Ts.set(v1);
+          this.triggerDatabaseComparison();
+        } else {
+          this.selectedV1Ts.set('');
+          this.selectedV2Ts.set('');
+        }
+      },
+      error: (err: unknown) => {
+        this.isLoadingDbSnapshots.set(false);
+        this.dbErrorMessage.set(
+          err instanceof Error ? err.message : 'ط®ط·ط§ ط¯ط± ط¯ط±غŒط§ظپطھ طھط§ط±غŒط®ع†ظ‡ ط§ط³ظ†ظ¾â€Œط´ط§طھâ€Œظ‡ط§غŒ ظ¾ط§غŒع¯ط§ظ‡â€Œط¯ط§ط¯ظ‡'
+        );
+      },
+    });
+  }
+
+  triggerDatabaseComparison(): void {
+    const conn = this.selectedConnection();
+    const v1Ts = this.selectedV1Ts();
+    const v2Ts = this.selectedV2Ts();
+    if (!conn || !v1Ts || !v2Ts) return;
+
+    this.isLoadingDbDiff.set(true);
+    this.dbErrorMessage.set(null);
+    this.versionService.compareConnectionVersions(conn.id, v1Ts, v2Ts).subscribe({
+      next: (res) => {
+        this.dbDiff.set(res);
+        this.isLoadingDbDiff.set(false);
+      },
+      error: (err: unknown) => {
+        this.isLoadingDbDiff.set(false);
+        this.dbErrorMessage.set(
+          err instanceof Error ? err.message : 'ط®ط·ط§ ط¯ط± ظ…ظ‚ط§غŒط³ظ‡ ظ†ط³ط®ظ‡â€Œظ‡ط§غŒ ط§ط³ع©غŒظ…ط§غŒ ظ¾ط§غŒع¯ط§ظ‡â€Œط¯ط§ط¯ظ‡'
+        );
+      },
+    });
+  }
+
+  toggleTableExpand(tableId: string): void {
+    const next = new Set(this.expandedTableIds());
+    if (next.has(tableId)) {
+      next.delete(tableId);
+    } else {
+      next.add(tableId);
+    }
+    this.expandedTableIds.set(next);
+  }
+
+  isTableExpanded(tableId: string): boolean {
+    return this.expandedTableIds().has(tableId);
+  }
+
+  formatAttrList(attrs: Record<string, any> | undefined): { key: string; val: any }[] {
+    if (!attrs) return [];
+    return Object.entries(attrs).map(([key, val]) => ({ key, val }));
   }
 
   loadTableVersions(tableId: string): void {

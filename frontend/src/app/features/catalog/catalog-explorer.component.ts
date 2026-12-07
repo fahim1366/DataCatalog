@@ -143,6 +143,7 @@ export class CatalogExplorerComponent implements OnInit {
   selectedTableId = signal<string | null>(null);
   activeInspectorTab = signal<'columns' | 'metadata' | 'indexes' | 'history' | 'statistics'>('columns');
   isInspectorLoading = signal<boolean>(false);
+  isGeneratingAi = signal<boolean>(false);
   tableHistory = signal<ChangeLogItem[]>([]);
   showDriftResolution = signal<boolean>(false);
 
@@ -640,7 +641,28 @@ export class CatalogExplorerComponent implements OnInit {
     this.tableSpecificIndexes.set(null);
   }
 
-  // AI Suggestion Approvals
+  // AI Suggestion Generation & Approvals
+  async generateAiDescriptions(tableId: string): Promise<void> {
+    if (this.isGeneratingAi()) return;
+    this.isGeneratingAi.set(true);
+    try {
+      const updated = await this.store.generateAiDescriptions(tableId);
+      this.selectedTable.set(updated);
+      this.showToast(
+        'پیشنهادهای هوش مصنوعی با موفقیت تولید شد. برای اعمال نهایی، پیشنهادها را بررسی و تایید کنید.',
+        'success'
+      );
+    } catch (err: any) {
+      const detail = typeof err?.error?.detail === 'string' ? err.error.detail : '';
+      this.showToast(
+        detail || 'خطا در ارتباط با سرویس هوش مصنوعی (Ollama). لطفاً از اجرای سرویس Ollama اطمینان حاصل کنید.',
+        'error'
+      );
+    } finally {
+      this.isGeneratingAi.set(false);
+    }
+  }
+
   async approveAiTableDescription(tableId: string): Promise<void> {
     try {
       const updated = await this.store.approveAiTableDescription(tableId);

@@ -1129,6 +1129,23 @@
         <!-- TAB 2: TABLE METADATA -->
         @if (activeInspectorTab() === 'metadata') {
           <div class="metadata-tab-content">
+            <div class="ai-copilot-toolbar" *hasPermission="'EDIT_DESCRIPTION'">
+              <button
+                type="button"
+                class="btn btn-sm btn-primary ai-generate-btn"
+                [disabled]="isGeneratingAi()"
+                (click)="generateAiDescriptions(selectedTable()!.id)"
+              >
+                @if (isGeneratingAi()) {
+                  <i class="pi pi-spin pi-spinner"></i>
+                  <span>در حال تولید پیشنهاد با هوش مصنوعی...</span>
+                } @else {
+                  <i class="pi pi-sparkles"></i>
+                  <span>تولید پیشنهاد با هوش مصنوعی (Ollama)</span>
+                }
+              </button>
+            </div>
+
             @if (selectedTable()!.ai_suggested_description) {
               <div class="ai-suggestion-box">
                 <div class="ai-suggestion-header">

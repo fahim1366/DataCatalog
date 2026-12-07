@@ -180,6 +180,15 @@ export class CatalogStore {
   }
 
   /**
+   * Generates AI-suggested descriptions for a table and its columns via local Ollama.
+   */
+  async generateAiDescriptions(tableId: string): Promise<TableDetail> {
+    return firstValueFrom(
+      this.http.post<TableDetail>(`/api/v1/tables/${tableId}/generate-ai-descriptions`, {})
+    );
+  }
+
+  /**
    * Approves AI-suggested description for a table.
    */
   async approveAiTableDescription(tableId: string): Promise<TableDetail> {

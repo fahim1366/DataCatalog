@@ -562,6 +562,7 @@ class SearchService:
                 "approved_description": col.approved_description,
                 "effective_description": col.effective_description,
                 "ai_suggested_description": col.ai_suggested_description,
+                "ai_suggested_descriptions": col.ai_suggested_descriptions or ([col.ai_suggested_description] if col.ai_suggested_description else []),
                 "description_source": col.description_source,
                 "curated_by_id": col.curated_by_id,
                 "curated_by_username": col.curated_by_username,

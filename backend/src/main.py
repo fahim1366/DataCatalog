@@ -12,7 +12,12 @@ from starlette.responses import Response
 
 from backend.src.api.v1 import api_v1_router
 from backend.src.core.config import settings
-from backend.src.core.database import check_database_health, dispose_engine, engine
+from backend.src.core.database import (
+    check_database_health,
+    dispose_engine,
+    engine,
+    ensure_ai_embeddings_schema,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +48,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
                 text("ALTER TABLE catalog_columns ADD COLUMN IF NOT EXISTS referenced_column VARCHAR(255);")
             )
             logger.info("Idempotent schema checks passed: priority on sync_jobs and FK target columns on catalog_columns.")
+        vector_active = await ensure_ai_embeddings_schema(engine)
+        logger.info("AI embeddings schema ready (pgvector_active=%s).", vector_active)
     except Exception as exc:
         logger.warning("Could not execute startup schema check: %s", exc)
     yield

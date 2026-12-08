@@ -80,6 +80,7 @@ export interface ColumnItem {
   approved_description?: string | null;
   effective_description?: string | null;
   ai_suggested_description?: string | null;
+  ai_suggested_descriptions?: string[] | null;
   description_source?: string | null;
   curated_by_id?: string | null;
   curated_by_username?: string | null;
@@ -104,6 +105,7 @@ export interface TableDetail {
   approved_description?: string | null;
   effective_description?: string | null;
   ai_suggested_description?: string | null;
+  ai_suggested_descriptions?: string[] | null;
   description_source?: string | null;
   curated_by_id?: string | null;
   curated_by_username?: string | null;

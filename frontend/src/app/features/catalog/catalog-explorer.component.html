@@ -287,6 +287,16 @@
         <button class="btn btn-secondary" (click)="resetFilters()">
           بازنشانی فیلترها
         </button>
+
+        <button
+          type="button"
+          class="btn btn-ai-copilot"
+          (click)="showAiCopilot.set(true)"
+          title="باز کردن دستیار هوشمند متادیتا (AI Copilot)"
+        >
+          <i class="pi pi-sparkles"></i>
+          <span>دستیار هوشمند (AI)</span>
+        </button>
       </div>
 
       <!-- Advanced Filter Controls Bar -->
@@ -1018,8 +1028,43 @@
 
         <!-- TAB 1: COLUMNS -->
         @if (activeInspectorTab() === 'columns') {
-          <div class="columns-grid-wrapper">
-            <table class="data-table">
+          <div class="columns-ai-toolbar">
+            <div class="columns-ai-toolbar-info">
+              <span class="columns-ai-title">
+                <i class="pi pi-list"></i>
+                ستون‌های جدول ({{ selectedTable()!.columns.length }})
+              </span>
+              <span class="columns-ai-subtitle">
+                توضیحات مبدأ به صورت مستقل نمایش داده می‌شود؛ می‌توانید از پیشنهادهای هوش مصنوعی انتخاب کنید یا به صورت دستی وارد نمایید.
+              </span>
+            </div>
+            <div class="columns-ai-toolbar-actions" *hasPermission="'EDIT_DESCRIPTION'">
+              <button
+                type="button"
+                class="btn btn-sm btn-primary ai-generate-btn"
+                [disabled]="isGeneratingAi()"
+                (click)="generateAiDescriptions(selectedTable()!.id)"
+              >
+                @if (isGeneratingAi()) {
+                  <i class="pi pi-spin pi-spinner"></i>
+                  <span>در حال تولید پیشنهاد برای ستون‌ها...</span>
+                } @else {
+                  <i class="pi pi-sparkles"></i>
+                  <span>تولید پیشنهاد هوش مصنوعی برای ستون‌های این جدول</span>
+                }
+              </button>
+            </div>
+          </div>
+
+          @if (aiGenerationError(); as aiErr) {
+            <div class="columns-ai-error">
+              <i class="pi pi-exclamation-triangle"></i>
+              <span>{{ aiErr }}</span>
+            </div>
+          }
+
+          <div class="columns-grid-wrapper" dir="rtl">
+            <table class="data-table columns-data-table" dir="rtl">
               <thead>
                 <tr>
                   <th>ردیف</th>
@@ -1029,14 +1074,19 @@
                   <th>ویژگی کلید</th>
                   <th>اجباری</th>
                   <th>سطح محرمانگی</th>
-                  <th>توضیحات مبدا و تایید شده</th>
+                  <th class="col-source-desc-header">توضیحات مبدا</th>
+                  <th class="col-ai-suggestions-header">
+                    <i class="pi pi-sparkles"></i>
+                    پیشنهادهای دستیار هوش مصنوعی
+                  </th>
+                  <th class="col-manual-desc-header">توضیحات نهایی / ورود دستی</th>
                 </tr>
               </thead>
               <tbody>
                 @for (col of selectedTable()!.columns; track col.id) {
                   <tr>
                     <td class="text-muted">{{ col.ordinal_position }}</td>
-                    <td class="mono-font fw-bold">
+                    <td class="mono-font fw-bold col-name-cell">
                       {{ col.name }}
                       @if (col.is_primary_key) {
                         <span class="badge badge-danger">PK</span>
@@ -1087,34 +1137,70 @@
                         <option value="PII">PII</option>
                       </select>
                     </td>
-                    <td>
-                      <div class="dual-desc-container">
-                        @if (col.source_description) {
-                          <div class="source-desc-hint">
-                            <span class="label-muted">مبدا (اولویت اول):</span> {{ col.source_description }}
+                    <td class="col-source-desc-cell">
+                      @if (col.source_description) {
+                        <div class="source-desc-standalone">{{ col.source_description }}</div>
+                      } @else {
+                        <span class="source-desc-empty">بدون توضیحات مبدأ</span>
+                      }
+                    </td>
+                    <td class="col-ai-suggestions-cell">
+                      <div class="ai-suggestions-box">
+                        @if (getColumnAiSuggestions(col).length > 0) {
+                          <div class="ai-suggestions-list">
+                            @for (suggestion of getColumnAiSuggestions(col); track $index) {
+                              <button
+                                type="button"
+                                class="ai-suggestion-option"
+                                [class.selected]="isColumnSuggestionSelected(col, suggestion)"
+                                [disabled]="isSavingColumn(col.id)"
+                                (click)="approveAiColumnDescription(col, suggestion)"
+                                title="کلیک برای انتخاب و ثبت این پیشنهاد هوش مصنوعی"
+                              >
+                                <span class="ai-option-index">{{ $index + 1 }}</span>
+                                <span class="ai-option-text">{{ suggestion }}</span>
+                                @if (isColumnSuggestionSelected(col, suggestion)) {
+                                  <i class="pi pi-check-circle ai-option-check"></i>
+                                }
+                              </button>
+                            }
                           </div>
                         } @else {
-                          <div class="source-desc-hint empty">
-                            <span class="label-muted">مبدا:</span> <span class="fallback-text">(خالی - جایگزین با توضیحات مصوب)</span>
+                          <span class="ai-empty-hint">پیشنهادی برای این ستون تولید نشده است</span>
+                        }
+
+                        @if (isSavingColumn(col.id)) {
+                          <div class="col-save-status saving">
+                            <i class="pi pi-spin pi-spinner"></i>
+                            <span>در حال ذخیره...</span>
                           </div>
                         }
-                        @if (col.ai_suggested_description) {
-                          <div class="ai-col-suggestion">
-                            <span class="ai-icon"><i class="pi pi-sparkles"></i></span>
-                            <span class="ai-text">پیشنهاد هوش مصنوعی: {{ col.ai_suggested_description }}</span>
-                            <button
-                              type="button"
-                              class="btn-ai-approve"
-                              title="تایید پیشنهاد هوش مصنوعی"
-                              (click)="approveAiColumnDescription(col)"
-                            >
-                              <i class="pi pi-check"></i> تایید هوش مصنوعی
-                            </button>
-                          </div>
-                        }
+                      </div>
+                    </td>
+                    <td class="col-manual-desc-cell">
+                      <div class="manual-desc-wrapper">
+                        <div class="manual-desc-meta">
+                          @if (col.approved_description) {
+                            @if (col.description_source === 'AI_APPROVED') {
+                              <span class="desc-source-badge badge-ai-source">انتخاب از پیشنهاد AI</span>
+                            } @else {
+                              <span class="desc-source-badge badge-manual-source">ورود دستی</span>
+                            }
+                          } @else {
+                            <span class="desc-source-badge badge-empty-source">ورود دستی</span>
+                          }
+                          @if (isColumnSavedRecently(col.id)) {
+                            <span class="col-save-status saved">
+                              <i class="pi pi-check"></i>
+                              ذخیره شد
+                            </span>
+                          }
+                        </div>
                         <app-inline-desc-editor
                           [description]="col.approved_description"
-                          placeholder="توضیحات تایید شده فیلد..."
+                          [isLoading]="isSavingColumn(col.id)"
+                          [errorMessage]="getColumnSaveError(col.id)"
+                          placeholder="ورود دستی توضیحات فیلد..."
                           (saved)="onSaveColumnDescription(col, $event)"
                         ></app-inline-desc-editor>
                       </div>
@@ -1384,6 +1470,13 @@
     ></app-drift-resolution-dialog>
   </aside>
 }
+
+<!-- AI Metadata Copilot Drawer -->
+<app-ai-copilot-drawer
+  [(visible)]="showAiCopilot"
+  [defaultDatabase]="selectedDatabase"
+  (selectTable)="onCopilotSelectTable($event)"
+></app-ai-copilot-drawer>
 
 <!-- TOAST -->
 @if (toastMessage()) {

@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 import uuid
 from pydantic import BaseModel, ConfigDict, Field
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -29,6 +29,7 @@ from backend.src.models.rbac import (
 )
 from backend.src.models.versioning import SchemaChangeLog, SchemaChangeType
 from backend.src.schemas.catalog import (
+    ApproveAiDescriptionRequest,
     ClassificationUpdateRequest,
     ColumnItem,
     DescriptionUpdateRequest,
@@ -987,6 +988,7 @@ async def update_column_description(
         approved_description=column.approved_description,
         effective_description=column.effective_description,
         ai_suggested_description=column.ai_suggested_description,
+        ai_suggested_descriptions=column.ai_suggested_descriptions or ([column.ai_suggested_description] if column.ai_suggested_description else []),
         description_source=column.description_source,
         curated_by_id=column.curated_by_id,
         curated_by_username=column.curated_by_username,
@@ -1003,6 +1005,7 @@ async def update_column_description(
 )
 async def approve_column_ai_description(
     column_id: uuid.UUID,
+    payload: Optional[ApproveAiDescriptionRequest] = Body(default=None),
     user_ctx: UserContext = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> ColumnItem:
@@ -1027,14 +1030,17 @@ async def approve_column_ai_description(
                 detail=f"Forbidden: User lacks EDIT_DESCRIPTION permission for table {column.table_id}",
             )
 
-    if not column.ai_suggested_description:
+    selected = (payload.selected_description or "").strip() if payload else ""
+    fallback_list = column.ai_suggested_descriptions or []
+    new_desc = selected or column.ai_suggested_description or (fallback_list[0] if fallback_list else "")
+
+    if not new_desc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="پیشنهاد هوش مصنوعی برای این ستون ثبت نشده است.",
         )
 
     old_desc = column.approved_description
-    new_desc = column.ai_suggested_description
     now = datetime.now(timezone.utc)
 
     column.approved_description = new_desc
@@ -1091,6 +1097,7 @@ async def approve_column_ai_description(
         approved_description=column.approved_description,
         effective_description=column.effective_description,
         ai_suggested_description=column.ai_suggested_description,
+        ai_suggested_descriptions=column.ai_suggested_descriptions or ([column.ai_suggested_description] if column.ai_suggested_description else []),
         description_source=column.description_source,
         curated_by_id=column.curated_by_id,
         curated_by_username=column.curated_by_username,
@@ -1191,6 +1198,7 @@ async def update_column_classification(
         approved_description=column.approved_description,
         effective_description=column.effective_description,
         ai_suggested_description=column.ai_suggested_description,
+        ai_suggested_descriptions=column.ai_suggested_descriptions or ([column.ai_suggested_description] if column.ai_suggested_description else []),
         description_source=column.description_source,
         curated_by_id=column.curated_by_id,
         curated_by_username=column.curated_by_username,

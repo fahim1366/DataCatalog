@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
     OLLAMA_LLM_MODEL: str = "qwen2.5:7b"
     OLLAMA_EMBED_MODEL: str = "bge-m3"
-    OLLAMA_TIMEOUT_SECONDS: float = 45.0
+    OLLAMA_TIMEOUT_SECONDS: float = 180.0
     AI_SAMPLING_ENABLED: bool = True
     AI_SAMPLE_ROWS_LIMIT: int = 5
 

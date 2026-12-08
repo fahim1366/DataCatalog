@@ -1,3 +1,4 @@
+from backend.src.models.ai_embeddings import CatalogTableEmbedding
 from backend.src.models.audit import AuditLog
 from backend.src.models.base import Base
 from backend.src.models.catalog import (
@@ -71,4 +72,6 @@ __all__ = [
     "SchemaChangeType",
     # Audit
     "AuditLog",
+    # AI Embeddings
+    "CatalogTableEmbedding",
 ]

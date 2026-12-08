@@ -282,6 +282,9 @@ class CatalogColumn(Base):
     ai_suggested_description: Mapped[Optional[str]] = mapped_column(
         Text, nullable=True
     )
+    ai_suggested_descriptions: Mapped[Optional[List[str]]] = mapped_column(
+        JSONB, nullable=True
+    )
     description_source: Mapped[str] = mapped_column(
         String(50), nullable=False, default="SOURCE_DB", server_default=text("'SOURCE_DB'")
     )

@@ -1,0 +1,241 @@
+@if (visible()) {
+  <div class="copilot-backdrop" (click)="close()">
+    <aside
+      class="copilot-drawer"
+      dir="rtl"
+      role="dialog"
+      aria-modal="true"
+      aria-label="دستیار هوشمند متادیتا (AI Copilot)"
+      (click)="$event.stopPropagation()"
+    >
+      <!-- Header -->
+      <header class="copilot-header">
+        <div class="copilot-header-top">
+          <div class="copilot-title-group">
+            <span class="copilot-title-icon">
+              <i class="pi pi-sparkles"></i>
+            </span>
+            <div>
+              <h2 class="copilot-title">دستیار هوشمند متادیتا (AI Copilot)</h2>
+              <p class="copilot-subtitle">پرسش‌وپاسخ هوشمند مبتنی بر متادیتا و دسترسی‌های مجاز شما</p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            class="copilot-close-btn"
+            (click)="close()"
+            title="بستن دستیار هوشمند"
+            aria-label="بستن"
+          >
+            <i class="pi pi-times"></i>
+          </button>
+        </div>
+
+        <!-- Status & Index Action Bar -->
+        <div class="copilot-toolbar">
+          <div class="copilot-status-group">
+            @if (isCheckingHealth()) {
+              <span class="status-pill status-checking">
+                <i class="pi pi-spin pi-spinner"></i>
+                در حال بررسی وضعیت Ollama...
+              </span>
+            } @else if (health()?.available) {
+              <span class="status-pill status-online">
+                <span class="status-dot"></span>
+                آنلاین • {{ health()?.configured_model }}
+              </span>
+            } @else {
+              <span class="status-pill status-offline">
+                <span class="status-dot"></span>
+                آفلاین (Ollama در دسترس نیست)
+              </span>
+            }
+
+            @if (messages().length > 0) {
+              <button
+                type="button"
+                class="btn-clear-chat"
+                (click)="clearConversation()"
+                title="پاک کردن تاریخچه گفتگو"
+              >
+                <i class="pi pi-trash"></i>
+                پاک کردن گفتگو
+              </button>
+            }
+          </div>
+
+          @if (canIndexMetadata()) {
+            <button
+              type="button"
+              class="btn-index-metadata"
+              [disabled]="isIndexing()"
+              (click)="triggerIndex()"
+            >
+              @if (isIndexing()) {
+                <i class="pi pi-spin pi-spinner"></i>
+                <span>در حال ایندکس...</span>
+              } @else {
+                <i class="pi pi-refresh"></i>
+                <span>به‌روزرسانی ایندکس هوشمند</span>
+              }
+            </button>
+          }
+        </div>
+
+        @if (indexSummary(); as summary) {
+          <div class="index-summary-badge">
+            <i class="pi pi-check-circle"></i>
+            <span>{{ summary.indexed }} جدول ایندکس شد، {{ summary.skipped }} جدول بدون تغییر</span>
+          </div>
+        }
+
+        @if (indexError(); as errText) {
+          <div class="index-error-badge">
+            <i class="pi pi-exclamation-triangle"></i>
+            <span>{{ errText }}</span>
+          </div>
+        }
+      </header>
+
+      <!-- Conversation Feed -->
+      <div class="copilot-body">
+        @if (messages().length === 0) {
+          <div class="copilot-empty-state">
+            <div class="empty-sparkles-circle">
+              <i class="pi pi-sparkles"></i>
+            </div>
+            <h3>از متادیتای کاتالوگ بپرسید</h3>
+            <p>
+              سؤال خود را به فارسی یا انگلیسی بنویسید یا یکی از پرسش‌های پیشنهادی زیر را انتخاب کنید:
+            </p>
+
+            <div class="starter-prompts-list">
+              @for (prompt of starterPrompts; track prompt) {
+                <button
+                  type="button"
+                  class="starter-prompt-chip"
+                  (click)="useStarterPrompt(prompt)"
+                >
+                  <i class="pi pi-bolt"></i>
+                  <span>{{ prompt }}</span>
+                </button>
+              }
+            </div>
+          </div>
+        } @else {
+          <div class="conversation-feed">
+            @for (msg of messages(); track msg.id) {
+              <div class="message-row" [class.message-user]="msg.role === 'user'" [class.message-assistant]="msg.role === 'assistant'" [class.message-error]="msg.role === 'error'">
+                <div class="message-bubble">
+                  <div class="message-meta">
+                    <span class="message-sender">
+                      @if (msg.role === 'user') {
+                        شما
+                      } @else if (msg.role === 'assistant') {
+                        <i class="pi pi-sparkles"></i> دستیار هوشمند
+                      } @else {
+                        <i class="pi pi-exclamation-circle"></i> خطا
+                      }
+                    </span>
+                    @if (msg.model) {
+                      <span class="message-model mono-font">{{ msg.model }}</span>
+                    }
+                  </div>
+
+                  <div class="message-content">{{ msg.content }}</div>
+
+                  @if (msg.sources && msg.sources.length > 0) {
+                    <div class="message-sources">
+                      <div class="sources-label">جداول مرتبط:</div>
+                      <div class="sources-chips">
+                        @for (src of msg.sources; track src.table_id) {
+                          <button
+                            type="button"
+                            class="source-chip"
+                            (click)="onSourceClick(src)"
+                            [title]="'مشاهده شناسنامه جدول ' + src.table_name"
+                          >
+                            <i class="pi pi-table"></i>
+                            <span class="source-path mono-font">
+                              {{ src.database_name }}.{{ src.schema_name }}.{{ src.table_name }}
+                            </span>
+                            <span class="source-score">
+                              {{ formatRelevancePercent(src.relevance_score) }}%
+                            </span>
+                          </button>
+                        }
+                      </div>
+                    </div>
+                  }
+                </div>
+              </div>
+            }
+
+            @if (isAsking()) {
+              <div class="message-row message-assistant">
+                <div class="message-bubble message-loading">
+                  <i class="pi pi-spin pi-spinner"></i>
+                  <span>در حال تحلیل متادیتا...</span>
+                </div>
+              </div>
+            }
+          </div>
+        }
+      </div>
+
+      <!-- Input Footer -->
+      <footer class="copilot-footer">
+        @if (defaultDatabase().trim()) {
+          <div class="scope-bar">
+            <span class="scope-indicator">
+              <i class="pi pi-database"></i>
+              @if (scopeToDefaultDatabase()) {
+                محدوده جستجو: <strong class="mono-font">{{ defaultDatabase() }}</strong>
+              } @else {
+                محدوده جستجو: <strong>همه پایگاه‌های داده مجاز</strong>
+              }
+            </span>
+            <button
+              type="button"
+              class="scope-toggle-btn"
+              (click)="toggleDatabaseScope()"
+            >
+              @if (scopeToDefaultDatabase()) {
+                جستجو در همه پایگاه‌ها
+              } @else {
+                فقط {{ defaultDatabase() }}
+              }
+            </button>
+          </div>
+        }
+
+        <div class="input-composer">
+          <textarea
+            class="copilot-textarea"
+            rows="2"
+            [ngModel]="questionInput()"
+            (ngModelChange)="questionInput.set($event)"
+            (keydown)="onInputKeydown($event)"
+            [disabled]="isAsking()"
+            placeholder="سؤال خود درباره جداول، ستون‌ها، داده‌های حساس یا مستندات را بپرسید... (Enter برای ارسال، Shift+Enter برای خط جدید)"
+          ></textarea>
+          <button
+            type="button"
+            class="btn-send-question"
+            [disabled]="isAsking() || !questionInput().trim()"
+            (click)="sendQuestion()"
+            title="ارسال پرسش"
+          >
+            @if (isAsking()) {
+              <i class="pi pi-spin pi-spinner"></i>
+            } @else {
+              <i class="pi pi-send"></i>
+            }
+            <span>ارسال</span>
+          </button>
+        </div>
+      </footer>
+    </aside>
+  </div>
+}

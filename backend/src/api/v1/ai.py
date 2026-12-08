@@ -1,21 +1,22 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from backend.src.api.dependencies.rbac import UserContext, get_current_user
+from backend.src.api.dependencies.rbac import UserContext, get_current_user, user_rule_matches
 from backend.src.core.database import get_db_session
 from backend.src.models.catalog import CatalogTable, DatabaseSchema, LifecycleStatus
 from backend.src.models.connections import DatabaseConnection
-from backend.src.models.rbac import EntityType, PermissionAction, PermissionEffect
+from backend.src.models.rbac import EntityType, PermissionAction, PermissionEffect, PermissionRule
 from backend.src.schemas.catalog import TableDetail
 from backend.src.services.ai.ollama_service import OllamaService, OllamaServiceError
+from backend.src.services.ai.rag_service import ask_catalog, index_connection_tables
 from backend.src.services.audit.audit_service import record_audit_event
 from backend.src.services.catalog.search_service import search_service
 from backend.src.services.rbac.category_service import CategoryService
@@ -31,6 +32,50 @@ class AiHealthResponse(BaseModel):
     configured_model: str
 
 
+class AiIndexResponse(BaseModel):
+    indexed: int
+    skipped: int
+    total: int
+
+
+class AiAskRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=2000)
+    database: Optional[str] = None
+    top_k: int = Field(default=6, ge=1, le=20)
+
+
+class AiAskSource(BaseModel):
+    table_id: uuid.UUID
+    database_name: str
+    schema_name: str
+    table_name: str
+    relevance_score: float
+
+
+class AiAskResponse(BaseModel):
+    answer: str
+    sources: List[AiAskSource]
+    model: str
+
+
+async def _has_index_permission(db: AsyncSession, user_ctx: UserContext) -> bool:
+    """Checks if user is superadmin or holds ALLOW (without DENY) for MANAGE_CONNECTIONS or EDIT_DESCRIPTION."""
+    if user_ctx.is_superadmin:
+        return True
+
+    allowed_actions = [PermissionAction.MANAGE_CONNECTIONS, PermissionAction.EDIT_DESCRIPTION]
+    rules_stmt = select(PermissionRule.action, PermissionRule.effect).where(
+        user_rule_matches(user_ctx),
+        PermissionRule.action.in_(allowed_actions),
+    )
+    res = await db.execute(rules_stmt)
+    rows = res.all()
+
+    denied = {action for action, effect in rows if effect == PermissionEffect.DENY}
+    allowed = {action for action, effect in rows if effect == PermissionEffect.ALLOW}
+    return bool(allowed - denied)
+
+
 @router.get(
     "/health",
     response_model=AiHealthResponse,
@@ -43,6 +88,89 @@ async def get_ai_health(
     service = OllamaService()
     health = await service.check_health()
     return AiHealthResponse(**health)
+
+
+@router.post(
+    "/index",
+    response_model=AiIndexResponse,
+    summary="Index catalog table metadata embeddings for RAG Copilot",
+)
+async def index_ai_metadata(
+    connection_id: Optional[uuid.UUID] = Query(default=None),
+    user_ctx: UserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+) -> AiIndexResponse:
+    """
+    Triggers vector indexing for active catalog tables (optionally scoped to connection_id).
+    Requires MANAGE_CONNECTIONS, EDIT_DESCRIPTION, or superadmin privileges.
+    """
+    if not await _has_index_permission(db, user_ctx):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: User lacks MANAGE_CONNECTIONS or EDIT_DESCRIPTION permission to index AI metadata.",
+        )
+
+    try:
+        stats = await index_connection_tables(session=db, connection_id=connection_id)
+    except OllamaServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    await record_audit_event(
+        session=db,
+        actor_username=user_ctx.user.username,
+        actor_id=user_ctx.user_id,
+        action="INDEX_AI_METADATA",
+        entity_type=EntityType.DATABASE,
+        entity_id=connection_id or uuid.UUID(int=0),
+        diff_jsonb={
+            "connection_id": str(connection_id) if connection_id else None,
+            **stats,
+        },
+        flush=True,
+    )
+    return AiIndexResponse(**stats)
+
+
+@router.post(
+    "/ask",
+    response_model=AiAskResponse,
+    summary="Ask MetaSphere AI Copilot a question grounded in RBAC-authorized metadata",
+)
+async def ask_ai_copilot(
+    payload: AiAskRequest,
+    user_ctx: UserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+) -> AiAskResponse:
+    """
+    Executes RBAC-filtered hybrid RAG retrieval and Ollama synthesis for Persian/English catalog Q&A.
+    """
+    try:
+        result = await ask_catalog(
+            session=db,
+            user_ctx=user_ctx,
+            question=payload.question,
+            database_name=payload.database,
+            top_k=payload.top_k,
+        )
+    except OllamaServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    await record_audit_event(
+        session=db,
+        actor_username=user_ctx.user.username,
+        actor_id=user_ctx.user_id,
+        action="AI_COPILOT_QUERY",
+        entity_type=EntityType.USER,
+        entity_id=user_ctx.user_id,
+        diff_jsonb={
+            "question": payload.question,
+            "database": payload.database,
+            "top_k": payload.top_k,
+            "sources_count": len(result.get("sources", [])),
+        },
+        flush=True,
+    )
+    return AiAskResponse(**result)
 
 
 @table_ai_router.post(
@@ -126,14 +254,22 @@ async def generate_ai_descriptions(
     if table_desc:
         table.ai_suggested_description = table_desc
 
-    cols_map: Dict[str, str] = generated.get("columns") or {}
-    cols_lower_map: Dict[str, str] = {k.lower(): v for k, v in cols_map.items()}
+    cols_map: Dict[str, List[str]] = generated.get("columns") or {}
+    cols_lower_map: Dict[str, List[str]] = {k.lower(): v for k, v in cols_map.items()}
     updated_columns: List[str] = []
 
     for col in active_columns:
-        suggestion = cols_map.get(col.name) or cols_lower_map.get(col.name.lower())
-        if suggestion:
-            col.ai_suggested_description = suggestion
+        raw_suggestions = cols_map.get(col.name) or cols_lower_map.get(col.name.lower())
+        if isinstance(raw_suggestions, str):
+            suggestions = [raw_suggestions.strip()] if raw_suggestions.strip() else []
+        elif isinstance(raw_suggestions, list):
+            suggestions = [str(s).strip() for s in raw_suggestions if s and str(s).strip()][:3]
+        else:
+            suggestions = []
+
+        if suggestions:
+            col.ai_suggested_descriptions = suggestions
+            col.ai_suggested_description = suggestions[0]
             updated_columns.append(col.name)
 
     await record_audit_event(

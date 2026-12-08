@@ -1,0 +1,4319 @@
+﻿=== FILE: D:\datacatalog\backend\src\models\ai_embeddings.py ===
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import TYPE_CHECKING, List
+
+from sqlalchemy import DateTime, ForeignKey, String, Text, text
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from backend.src.models.base import Base
+
+if TYPE_CHECKING:
+    from backend.src.models.catalog import CatalogTable
+
+
+class CatalogTableEmbedding(Base):
+    """Stores vector embeddings and structured metadata documents for catalog tables."""
+
+    __tablename__ = "catalog_table_embeddings"
+
+    table_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("catalog_tables.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    document_text: Mapped[str] = mapped_column(Text, nullable=False)
+    embedding_jsonb: Mapped[List[float]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    model_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("clock_timestamp()"),
+        onupdate=text("clock_timestamp()"),
+    )
+
+    table: Mapped["CatalogTable"] = relationship("CatalogTable")
+
+=== FILE: D:\datacatalog\backend\src\models\audit.py ===
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import TYPE_CHECKING, Optional
+
+from sqlalchemy import (
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    String,
+    text,
+)
+from sqlalchemy.dialects.postgresql import INET, JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from backend.src.models.base import Base
+from backend.src.models.rbac import EntityType
+
+if TYPE_CHECKING:
+    from backend.src.models.identity import User
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        primary_key=True,
+        server_default=text("clock_timestamp()"),
+    )
+    actor_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    actor_username: Mapped[str] = mapped_column(String(100), nullable=False)
+    ip_address: Mapped[Optional[str]] = mapped_column(INET, nullable=True)
+    user_agent: Mapped[Optional[str]] = mapped_column(
+        String(500), nullable=True
+    )
+    action: Mapped[str] = mapped_column(String(100), nullable=False)
+    entity_type: Mapped[EntityType] = mapped_column(
+        Enum(EntityType, name="entity_type_enum", create_type=False),
+        nullable=False,
+    )
+    entity_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False
+    )
+    diff_jsonb: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+
+    actor: Mapped[Optional["User"]] = relationship(
+        "User", foreign_keys=[actor_id]
+    )
+
+    __table_args__ = (
+        Index("idx_audit_logs_actor_created", "actor_id", text("created_at DESC")),
+        Index(
+            "idx_audit_logs_entity_created",
+            "entity_type",
+            "entity_id",
+            text("created_at DESC"),
+        ),
+    )
+
+
+=== FILE: D:\datacatalog\backend\src\models\base.py ===
+from sqlalchemy.orm import DeclarativeBase
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+=== FILE: D:\datacatalog\backend\src\models\catalog.py ===
+from __future__ import annotations
+
+import enum
+import uuid
+from datetime import datetime
+from typing import TYPE_CHECKING, List, Optional
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Computed,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from backend.src.models.base import Base
+from backend.src.models.rbac import EntityType
+
+if TYPE_CHECKING:
+    from backend.src.models.connections import DatabaseConnection
+    from backend.src.models.identity import User
+    from backend.src.models.statistics import TableStatisticsHistory
+    from backend.src.models.versioning import SchemaChangeLog, TableVersion
+
+
+class TableType(str, enum.Enum):
+    TABLE = "TABLE"
+    VIEW = "VIEW"
+    MATERIALIZED_VIEW = "MATERIALIZED_VIEW"
+    EXTERNAL_TABLE = "EXTERNAL_TABLE"
+
+
+class LifecycleStatus(str, enum.Enum):
+    ACTIVE = "ACTIVE"
+    DEPRECATED = "DEPRECATED"
+    DELETED = "DELETED"
+
+
+class ClassificationLevel(str, enum.Enum):
+    PUBLIC = "PUBLIC"
+    INTERNAL = "INTERNAL"
+    CONFIDENTIAL = "CONFIDENTIAL"
+    PII = "PII"
+
+
+class DatabaseSchema(Base):
+    __tablename__ = "schemas"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    connection_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("database_connections.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    owner: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    status: Mapped[LifecycleStatus] = mapped_column(
+        Enum(LifecycleStatus, name="lifecycle_status_enum", create_type=False),
+        nullable=False,
+        default=LifecycleStatus.ACTIVE,
+        server_default=text("'ACTIVE'"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=text("clock_timestamp()"),
+        onupdate=text("clock_timestamp()"),
+    )
+
+    connection: Mapped["DatabaseConnection"] = relationship(
+        "DatabaseConnection", back_populates="schemas"
+    )
+    tables: Mapped[List["CatalogTable"]] = relationship(
+        "CatalogTable",
+        back_populates="schema",
+        cascade="all, delete-orphan",
+    )
+    routines: Mapped[List["CatalogRoutine"]] = relationship(
+        "CatalogRoutine",
+        back_populates="schema",
+        cascade="all, delete-orphan",
+    )
+
+    __table_args__ = (
+        UniqueConstraint("connection_id", "name", name="uq_connection_schema"),
+    )
+
+
+class CatalogTable(Base):
+    __tablename__ = "catalog_tables"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    schema_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("schemas.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    table_type: Mapped[TableType] = mapped_column(
+        Enum(TableType, name="table_type_enum", create_type=False),
+        nullable=False,
+        default=TableType.TABLE,
+        server_default=text("'TABLE'"),
+    )
+    row_count_estimate: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default=text("0")
+    )
+    size_bytes: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default=text("0")
+    )
+    source_description: Mapped[Optional[str]] = mapped_column(
+        Text, nullable=True
+    )
+    approved_description: Mapped[Optional[str]] = mapped_column(
+        Text, nullable=True
+    )
+    ai_suggested_description: Mapped[Optional[str]] = mapped_column(
+        Text, nullable=True
+    )
+    description_source: Mapped[str] = mapped_column(
+        String(50), nullable=False, default="SOURCE_DB", server_default=text("'SOURCE_DB'")
+    )
+    curated_by_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    curated_by_username: Mapped[Optional[str]] = mapped_column(
+        String(100), nullable=True
+    )
+    curated_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    effective_description: Mapped[Optional[str]] = mapped_column(
+        Text,
+        Computed(
+            "COALESCE(NULLIF(source_description, ''), approved_description)",
+            persisted=True,
+        ),
+        nullable=True,
+    )
+    owner: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    status: Mapped[LifecycleStatus] = mapped_column(
+        Enum(LifecycleStatus, name="lifecycle_status_enum", create_type=False),
+        nullable=False,
+        default=LifecycleStatus.ACTIVE,
+        server_default=text("'ACTIVE'"),
+    )
+    custom_properties: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    description_drift_detected: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    search_vector: Mapped[Optional[str]] = mapped_column(
+        TSVECTOR,
+        Computed(
+            "to_tsvector('english', coalesce(name, '') || ' ' || coalesce(source_description, '') || ' ' || coalesce(approved_description, '') || ' ' || coalesce(owner, ''))",
+            persisted=True,
+        ),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=text("clock_timestamp()"),
+        onupdate=text("clock_timestamp()"),
+    )
+
+    schema: Mapped["DatabaseSchema"] = relationship(
+        "DatabaseSchema", back_populates="tables"
+    )
+    columns: Mapped[List["CatalogColumn"]] = relationship(
+        "CatalogColumn",
+        back_populates="table",
+        cascade="all, delete-orphan",
+        order_by="CatalogColumn.ordinal_position",
+    )
+    versions: Mapped[List["TableVersion"]] = relationship(
+        "TableVersion",
+        back_populates="table",
+        cascade="all, delete-orphan",
+        order_by="desc(TableVersion.version_num)",
+    )
+    change_logs: Mapped[List["SchemaChangeLog"]] = relationship(
+        "SchemaChangeLog",
+        back_populates="table",
+        cascade="all, delete-orphan",
+        order_by="desc(SchemaChangeLog.created_at)",
+    )
+    statistics_history: Mapped[List["TableStatisticsHistory"]] = relationship(
+        "TableStatisticsHistory",
+        back_populates="table",
+        cascade="all, delete-orphan",
+        order_by="desc(TableStatisticsHistory.recorded_at)",
+    )
+    indexes: Mapped[List["CatalogIndex"]] = relationship(
+        "CatalogIndex",
+        back_populates="table",
+        cascade="all, delete-orphan",
+    )
+
+    __table_args__ = (
+        UniqueConstraint("schema_id", "name", name="uq_schema_table"),
+        Index(
+            "idx_tables_keyset_schema",
+            "schema_id",
+            "name",
+            "id",
+            postgresql_where=text("status != 'DELETED'"),
+        ),
+        Index(
+            "idx_tables_keyset_global",
+            "name",
+            "id",
+            postgresql_where=text("status != 'DELETED'"),
+        ),
+        Index("idx_tables_search_vector_gin", "search_vector", postgresql_using="gin"),
+        Index(
+            "idx_tables_name_trgm_gin",
+            "name",
+            postgresql_using="gin",
+            postgresql_ops={"name": "gin_trgm_ops"},
+        ),
+    )
+
+
+class CatalogColumn(Base):
+    __tablename__ = "catalog_columns"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    table_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("catalog_tables.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    ordinal_position: Mapped[int] = mapped_column(Integer, nullable=False)
+    data_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    raw_data_type: Mapped[str] = mapped_column(String(255), nullable=False)
+    collation: Mapped[Optional[str]] = mapped_column(
+        "collation", String(128), nullable=True, quote=True
+    )
+    is_nullable: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    is_primary_key: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    is_foreign_key: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    referenced_table: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    referenced_column: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    default_value: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    source_description: Mapped[Optional[str]] = mapped_column(
+        Text, nullable=True
+    )
+    approved_description: Mapped[Optional[str]] = mapped_column(
+        Text, nullable=True
+    )
+    ai_suggested_description: Mapped[Optional[str]] = mapped_column(
+        Text, nullable=True
+    )
+    description_source: Mapped[str] = mapped_column(
+        String(50), nullable=False, default="SOURCE_DB", server_default=text("'SOURCE_DB'")
+    )
+    curated_by_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    curated_by_username: Mapped[Optional[str]] = mapped_column(
+        String(100), nullable=True
+    )
+    curated_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    effective_description: Mapped[Optional[str]] = mapped_column(
+        Text,
+        Computed(
+            "COALESCE(NULLIF(source_description, ''), approved_description)",
+            persisted=True,
+        ),
+        nullable=True,
+    )
+    classification_level: Mapped[ClassificationLevel] = mapped_column(
+        Enum(
+            ClassificationLevel,
+            name="classification_level_enum",
+            create_type=False,
+        ),
+        nullable=False,
+        default=ClassificationLevel.INTERNAL,
+        server_default=text("'INTERNAL'"),
+    )
+    status: Mapped[LifecycleStatus] = mapped_column(
+        Enum(LifecycleStatus, name="lifecycle_status_enum", create_type=False),
+        nullable=False,
+        default=LifecycleStatus.ACTIVE,
+        server_default=text("'ACTIVE'"),
+    )
+    description_drift_detected: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    search_vector: Mapped[Optional[str]] = mapped_column(
+        TSVECTOR,
+        Computed(
+            "to_tsvector('english', coalesce(name, '') || ' ' || coalesce(data_type, '') || ' ' || coalesce(source_description, '') || ' ' || coalesce(approved_description, ''))",
+            persisted=True,
+        ),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=text("clock_timestamp()"),
+        onupdate=text("clock_timestamp()"),
+    )
+
+    table: Mapped["CatalogTable"] = relationship(
+        "CatalogTable", back_populates="columns"
+    )
+
+    __table_args__ = (
+        UniqueConstraint("table_id", "name", name="uq_table_column"),
+        Index(
+            "idx_columns_keyset_table",
+            "table_id",
+            "ordinal_position",
+            "id",
+            postgresql_where=text("status != 'DELETED'"),
+        ),
+        Index(
+            "idx_columns_classification",
+            "classification_level",
+            "table_id",
+        ),
+        Index(
+            "idx_columns_search_vector_gin",
+            "search_vector",
+            postgresql_using="gin",
+        ),
+        Index(
+            "idx_columns_name_trgm_gin",
+            "name",
+            postgresql_using="gin",
+            postgresql_ops={"name": "gin_trgm_ops"},
+        ),
+    )
+
+
+class Tag(Base):
+    __tablename__ = "tags"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    color: Mapped[str] = mapped_column(
+        String(7),
+        nullable=False,
+        default="#1976D2",
+        server_default=text("'#1976D2'"),
+    )
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    is_governed: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+
+    assignments: Mapped[List["TagAssignment"]] = relationship(
+        "TagAssignment", back_populates="tag", cascade="all, delete-orphan"
+    )
+
+
+class TagAssignment(Base):
+    __tablename__ = "tag_assignments"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    tag_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tags.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    entity_type: Mapped[EntityType] = mapped_column(
+        Enum(EntityType, name="entity_type_enum", create_type=False),
+        nullable=False,
+    )
+    entity_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False
+    )
+    assigned_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    assigned_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+
+    tag: Mapped["Tag"] = relationship("Tag", back_populates="assignments")
+    assigner: Mapped[Optional["User"]] = relationship(
+        "User", foreign_keys=[assigned_by]
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tag_id", "entity_type", "entity_id", name="uq_tag_assignment"
+        ),
+        Index(
+            "idx_tag_assignments_lookup",
+            "entity_type",
+            "entity_id",
+            "tag_id",
+        ),
+    )
+
+
+class CatalogIndex(Base):
+    __tablename__ = "catalog_indexes"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    table_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("catalog_tables.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    schema_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("schemas.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    is_unique: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    is_primary: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    index_type: Mapped[str] = mapped_column(
+        String(50), nullable=False, default="BTREE", server_default=text("'BTREE'")
+    )
+    columns_list: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    definition: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=text("clock_timestamp()"),
+        onupdate=text("clock_timestamp()"),
+    )
+
+    table: Mapped["CatalogTable"] = relationship(
+        "CatalogTable", back_populates="indexes"
+    )
+    schema: Mapped["DatabaseSchema"] = relationship("DatabaseSchema")
+
+    __table_args__ = (
+        UniqueConstraint("table_id", "name", name="uq_table_index_name"),
+        Index("idx_catalog_indexes_schema", "schema_id"),
+        Index("idx_catalog_indexes_table", "table_id"),
+    )
+
+
+class CatalogRoutine(Base):
+    __tablename__ = "catalog_routines"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    schema_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("schemas.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    routine_type: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="FUNCTION", server_default=text("'FUNCTION'")
+    )
+    language: Mapped[str] = mapped_column(
+        String(50), nullable=False, default="sql", server_default=text("'sql'")
+    )
+    arguments_signature: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    return_type: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    source_description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    approved_description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=text("clock_timestamp()"),
+        onupdate=text("clock_timestamp()"),
+    )
+
+    schema: Mapped["DatabaseSchema"] = relationship(
+        "DatabaseSchema", back_populates="routines"
+    )
+
+    __table_args__ = (
+        UniqueConstraint("schema_id", "name", "routine_type", name="uq_schema_routine_name_type"),
+        Index("idx_catalog_routines_schema", "schema_id"),
+    )
+
+
+=== FILE: D:\datacatalog\backend\src\models\connections.py ===
+from __future__ import annotations
+
+import enum
+import uuid
+from datetime import datetime
+from typing import TYPE_CHECKING, List, Optional
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Integer,
+    LargeBinary,
+    String,
+    Text,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from backend.src.models.base import Base
+
+if TYPE_CHECKING:
+    from backend.src.models.catalog import DatabaseSchema
+    from backend.src.models.sync_jobs import SyncJob
+
+
+class DatabaseEngine(str, enum.Enum):
+    POSTGRESQL = "POSTGRESQL"
+    MSSQL = "MSSQL"
+    ORACLE = "ORACLE"
+    MYSQL = "MYSQL"
+    CLICKHOUSE = "CLICKHOUSE"
+    MONGODB = "MONGODB"
+
+
+class DatabaseConnection(Base):
+    __tablename__ = "database_connections"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    name: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
+    engine_type: Mapped[DatabaseEngine] = mapped_column(
+        Enum(DatabaseEngine, name="database_engine_enum", create_type=False),
+        nullable=False,
+    )
+    host: Mapped[str] = mapped_column(String(255), nullable=False)
+    port: Mapped[int] = mapped_column(Integer, nullable=False)
+    database_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    default_schema: Mapped[Optional[str]] = mapped_column(
+        String(100), nullable=True
+    )
+    collation: Mapped[Optional[str]] = mapped_column(
+        "collation", String(128), nullable=True, quote=True
+    )
+    owner: Mapped[str] = mapped_column(String(255), nullable=False)
+    kek_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
+    encrypted_dek: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    encrypted_credentials: Mapped[bytes] = mapped_column(
+        LargeBinary, nullable=False
+    )
+    custom_params: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=text("clock_timestamp()"),
+        onupdate=text("clock_timestamp()"),
+    )
+
+    sync_schedule: Mapped[Optional["SyncSchedule"]] = relationship(
+        "SyncSchedule",
+        back_populates="connection",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+    schemas: Mapped[List["DatabaseSchema"]] = relationship(
+        "DatabaseSchema",
+        back_populates="connection",
+        cascade="all, delete-orphan",
+    )
+    sync_jobs: Mapped[List["SyncJob"]] = relationship(
+        "SyncJob",
+        back_populates="connection",
+        cascade="all, delete-orphan",
+    )
+
+
+class SyncSchedule(Base):
+    __tablename__ = "sync_schedules"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    connection_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("database_connections.id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
+    )
+    cron_expression: Mapped[str] = mapped_column(String(100), nullable=False)
+    is_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    consecutive_failures: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    circuit_state: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="CLOSED", server_default=text("'CLOSED'")
+    )
+    cooldown_until: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_run_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_run_status: Mapped[Optional[str]] = mapped_column(
+        String(50), nullable=True
+    )
+    last_run_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    next_run_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=text("clock_timestamp()"),
+        onupdate=text("clock_timestamp()"),
+    )
+
+    connection: Mapped["DatabaseConnection"] = relationship(
+        "DatabaseConnection", back_populates="sync_schedule"
+    )
+    sync_jobs: Mapped[List["SyncJob"]] = relationship(
+        "SyncJob", back_populates="schedule"
+    )
+
+
+=== FILE: D:\datacatalog\backend\src\models\identity.py ===
+from __future__ import annotations
+
+import enum
+import uuid
+from datetime import datetime
+from typing import TYPE_CHECKING, List, Optional
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Enum,
+    ForeignKey,
+    String,
+    Text,
+    text,
+)
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from backend.src.models.base import Base
+
+if TYPE_CHECKING:
+    from backend.src.models.rbac import PermissionRule
+
+
+class UserStatus(str, enum.Enum):
+    ACTIVE = "ACTIVE"
+    SUSPENDED = "SUSPENDED"
+    DEACTIVATED = "DEACTIVATED"
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    username: Mapped[str] = mapped_column(
+        String(100), unique=True, nullable=False, index=True
+    )
+    email: Mapped[str] = mapped_column(
+        String(255), unique=True, nullable=False, index=True
+    )
+    hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
+    full_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    phone: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    status: Mapped[UserStatus] = mapped_column(
+        Enum(UserStatus, name="user_status_enum"),
+        nullable=False,
+        default=UserStatus.ACTIVE,
+    )
+    is_superadmin: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
+    last_login_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=text("clock_timestamp()"),
+        onupdate=text("clock_timestamp()"),
+    )
+
+    roles: Mapped[List["UserRole"]] = relationship(
+        "UserRole",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        foreign_keys="UserRole.user_id",
+    )
+    groups: Mapped[List["UserGroup"]] = relationship(
+        "UserGroup",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        foreign_keys="UserGroup.user_id",
+    )
+    permission_rules: Mapped[List["PermissionRule"]] = relationship(
+        "PermissionRule",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        foreign_keys="PermissionRule.user_id",
+    )
+
+
+class Role(Base):
+    __tablename__ = "roles"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    is_system_role: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+
+    users: Mapped[List["UserRole"]] = relationship(
+        "UserRole", back_populates="role", cascade="all, delete-orphan"
+    )
+    permission_rules: Mapped[List["PermissionRule"]] = relationship(
+        "PermissionRule", back_populates="role", cascade="all, delete-orphan", foreign_keys="PermissionRule.role_id"
+    )
+    group_roles: Mapped[List["GroupRole"]] = relationship(
+        "GroupRole", back_populates="role", cascade="all, delete-orphan"
+    )
+
+
+class Group(Base):
+    __tablename__ = "groups"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=text("clock_timestamp()"),
+        onupdate=text("clock_timestamp()"),
+    )
+
+    users: Mapped[List["UserGroup"]] = relationship(
+        "UserGroup", back_populates="group", cascade="all, delete-orphan"
+    )
+    roles: Mapped[List["GroupRole"]] = relationship(
+        "GroupRole", back_populates="group", cascade="all, delete-orphan"
+    )
+    permission_rules: Mapped[List["PermissionRule"]] = relationship(
+        "PermissionRule", back_populates="group", cascade="all, delete-orphan", foreign_keys="PermissionRule.group_id"
+    )
+
+
+class UserRole(Base):
+    __tablename__ = "user_roles"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    role_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("roles.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    assigned_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+    assigned_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    user: Mapped["User"] = relationship(
+        "User", back_populates="roles", foreign_keys=[user_id]
+    )
+    role: Mapped["Role"] = relationship("Role", back_populates="users", foreign_keys=[role_id])
+
+
+class UserGroup(Base):
+    __tablename__ = "user_groups"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("groups.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    assigned_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+    assigned_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    user: Mapped["User"] = relationship(
+        "User", back_populates="groups", foreign_keys=[user_id]
+    )
+    group: Mapped["Group"] = relationship(
+        "Group", back_populates="users", foreign_keys=[group_id]
+    )
+
+
+class GroupRole(Base):
+    __tablename__ = "group_roles"
+
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("groups.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    role_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("roles.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    assigned_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+    assigned_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    group: Mapped["Group"] = relationship(
+        "Group", back_populates="roles", foreign_keys=[group_id]
+    )
+    role: Mapped["Role"] = relationship(
+        "Role", back_populates="group_roles", foreign_keys=[role_id]
+    )
+
+=== FILE: D:\datacatalog\backend\src\models\rbac.py ===
+from __future__ import annotations
+
+import enum
+import uuid
+from datetime import datetime
+from typing import TYPE_CHECKING, List, Optional
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from backend.src.models.base import Base
+
+if TYPE_CHECKING:
+    from backend.src.models.identity import Group, Role, User
+
+
+class PermissionAction(str, enum.Enum):
+    VIEW_METADATA = "VIEW_METADATA"
+    EDIT_DESCRIPTION = "EDIT_DESCRIPTION"
+    MANAGE_TAGS = "MANAGE_TAGS"
+    MANAGE_CATEGORIES = "MANAGE_CATEGORIES"
+    MANAGE_CONNECTIONS = "MANAGE_CONNECTIONS"
+    MANAGE_USERS = "MANAGE_USERS"
+    MANAGE_ROLES = "MANAGE_ROLES"
+    MANAGE_SCHEDULES = "MANAGE_SCHEDULES"
+    VIEW_AUDIT_LOGS = "VIEW_AUDIT_LOGS"
+    EXPORT_REPORTS = "EXPORT_REPORTS"
+    MANAGE_DB_USERS = "MANAGE_DB_USERS"
+
+
+class PermissionEffect(str, enum.Enum):
+    ALLOW = "ALLOW"
+    DENY = "DENY"
+
+
+class ResourceType(str, enum.Enum):
+    GLOBAL = "GLOBAL"
+    DATABASE = "DATABASE"
+    SCHEMA = "SCHEMA"
+    TABLE = "TABLE"
+    COLUMN = "COLUMN"
+    CATEGORY = "CATEGORY"
+
+
+class EntityType(str, enum.Enum):
+    DATABASE = "DATABASE"
+    SCHEMA = "SCHEMA"
+    TABLE = "TABLE"
+    COLUMN = "COLUMN"
+    USER = "USER"
+    ROLE = "ROLE"
+    CATEGORY = "CATEGORY"
+
+
+class PermissionRule(Base):
+    __tablename__ = "permission_rules"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    role_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("roles.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    group_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("groups.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    resource_type: Mapped[ResourceType] = mapped_column(
+        Enum(ResourceType, name="resource_type_enum"), nullable=False
+    )
+    resource_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    action: Mapped[PermissionAction] = mapped_column(
+        Enum(PermissionAction, name="permission_action_enum"), nullable=False
+    )
+    effect: Mapped[PermissionEffect] = mapped_column(
+        Enum(PermissionEffect, name="permission_effect_enum"),
+        nullable=False,
+        default=PermissionEffect.ALLOW,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+
+    role: Mapped[Optional["Role"]] = relationship("Role", back_populates="permission_rules", foreign_keys=[role_id])
+    user: Mapped[Optional["User"]] = relationship("User", back_populates="permission_rules", foreign_keys=[user_id])
+    group: Mapped[Optional["Group"]] = relationship("Group", back_populates="permission_rules", foreign_keys=[group_id])
+
+    __table_args__ = (
+        CheckConstraint(
+            "role_id IS NOT NULL OR user_id IS NOT NULL OR group_id IS NOT NULL",
+            name="ck_perm_rules_has_principal",
+        ),
+        Index(
+            "uq_perm_rules_distinct",
+            text("COALESCE(role_id, '00000000-0000-0000-0000-000000000000')"),
+            text("COALESCE(user_id, '00000000-0000-0000-0000-000000000000')"),
+            text("COALESCE(group_id, '00000000-0000-0000-0000-000000000000')"),
+            "resource_type",
+            text("COALESCE(resource_id, '00000000-0000-0000-0000-000000000000')"),
+            "action",
+            unique=True,
+        ),
+        Index(
+            "idx_perm_rules_eval",
+            "role_id",
+            "action",
+            "effect",
+            "resource_type",
+            "resource_id",
+        ),
+        Index(
+            "idx_perm_rules_user_eval",
+            "user_id",
+            "action",
+            "effect",
+            "resource_type",
+            "resource_id",
+        ),
+        Index(
+            "idx_perm_rules_group_eval",
+            "group_id",
+            "action",
+            "effect",
+            "resource_type",
+            "resource_id",
+        ),
+    )
+
+
+class Category(Base):
+    __tablename__ = "categories"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    parent_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("categories.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    status: Mapped[str] = mapped_column(
+        String(50), nullable=False, default="ACTIVE", server_default="ACTIVE"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+
+    parent: Mapped[Optional["Category"]] = relationship(
+        "Category",
+        remote_side=[id],
+        back_populates="children",
+    )
+    children: Mapped[List["Category"]] = relationship(
+        "Category",
+        back_populates="parent",
+        cascade="all, delete-orphan",
+    )
+    assignments: Mapped[List["CategoryAssignment"]] = relationship(
+        "CategoryAssignment", back_populates="category", cascade="all, delete-orphan"
+    )
+
+
+class CategoryAssignment(Base):
+    __tablename__ = "category_assignments"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    category_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("categories.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    entity_type: Mapped[EntityType] = mapped_column(
+        Enum(EntityType, name="entity_type_enum"), nullable=False
+    )
+    entity_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+
+    category: Mapped["Category"] = relationship(
+        "Category", back_populates="assignments"
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "category_id", "entity_type", "entity_id", name="uq_cat_assign"
+        ),
+        Index("idx_cat_assign_lookup", "entity_type", "entity_id", "category_id"),
+    )
+
+=== FILE: D:\datacatalog\backend\src\models\statistics.py ===
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING, Optional
+
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    ForeignKey,
+    Index,
+    text,
+)
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from backend.src.models.base import Base
+
+if TYPE_CHECKING:
+    from backend.src.models.catalog import CatalogTable
+    from backend.src.models.sync_jobs import SyncJob
+
+
+class TableStatisticsHistory(Base):
+    __tablename__ = "table_statistics_history"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()")
+    )
+    table_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("catalog_tables.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        server_default=text("clock_timestamp()"),
+    )
+    row_count_estimate: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default=text("0")
+    )
+    size_bytes: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default=text("0")
+    )
+    sync_job_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sync_jobs.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    table: Mapped["CatalogTable"] = relationship(
+        "CatalogTable", back_populates="statistics_history"
+    )
+    sync_job: Mapped[Optional["SyncJob"]] = relationship(
+        "SyncJob", back_populates="statistics_history"
+    )
+
+    __table_args__ = (
+        Index("idx_table_stats_table_time", "table_id", text("recorded_at DESC")),
+        Index("idx_table_stats_sync_job", "sync_job_id"),
+    )
+
+=== FILE: D:\datacatalog\backend\src\models\sync_jobs.py ===
+from __future__ import annotations
+
+import enum
+import uuid
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING, List, Optional
+
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from backend.src.models.base import Base
+
+if TYPE_CHECKING:
+    from backend.src.models.connections import DatabaseConnection, SyncSchedule
+    from backend.src.models.statistics import TableStatisticsHistory
+
+
+class SyncJobStatus(str, enum.Enum):
+    QUEUED = "QUEUED"
+    RUNNING = "RUNNING"
+    SUCCESS = "SUCCESS"
+    PARTIAL_FAILURE = "PARTIAL_FAILURE"
+    FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
+
+
+class SyncTriggerType(str, enum.Enum):
+    SCHEDULE = "SCHEDULE"
+    MANUAL = "MANUAL"
+    RETRY = "RETRY"
+
+
+class SyncJob(Base):
+    __tablename__ = "sync_jobs"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()")
+    )
+    connection_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("database_connections.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    schedule_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sync_schedules.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    status: Mapped[str] = mapped_column(
+        String(50), nullable=False, default="QUEUED", server_default=text("'QUEUED'")
+    )
+    triggered_by: Mapped[str] = mapped_column(
+        String(50), nullable=False, default="SCHEDULE", server_default=text("'SCHEDULE'")
+    )
+    started_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    completed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    duration_ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    tables_scanned: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    tables_created: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    tables_updated: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    tables_deleted: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    columns_scanned: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    changes_detected: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    error_trace_jsonb: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    priority: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        server_default=text("clock_timestamp()"),
+    )
+
+    connection: Mapped["DatabaseConnection"] = relationship(
+        "DatabaseConnection", back_populates="sync_jobs"
+    )
+    schedule: Mapped[Optional["SyncSchedule"]] = relationship(
+        "SyncSchedule", back_populates="sync_jobs"
+    )
+    statistics_history: Mapped[List["TableStatisticsHistory"]] = relationship(
+        "TableStatisticsHistory",
+        back_populates="sync_job",
+    )
+
+    __table_args__ = (
+        Index("idx_sync_jobs_connection_started", "connection_id", text("started_at DESC")),
+        Index("idx_sync_jobs_status", "status"),
+        Index("idx_sync_jobs_created_at", text("created_at DESC")),
+    )
+
+=== FILE: D:\datacatalog\backend\src\models\versioning.py ===
+from __future__ import annotations
+
+import enum
+import uuid
+from datetime import datetime
+from typing import TYPE_CHECKING, List, Optional
+
+from sqlalchemy import (
+    DateTime,
+    Enum,
+    ForeignKey,
+    Integer,
+    String,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from backend.src.models.base import Base
+
+if TYPE_CHECKING:
+    from backend.src.models.catalog import CatalogTable
+    from backend.src.models.identity import User
+
+
+class SchemaChangeType(str, enum.Enum):
+    COLUMN_ADDED = "COLUMN_ADDED"
+    COLUMN_DROPPED = "COLUMN_DROPPED"
+    TYPE_CHANGED = "TYPE_CHANGED"
+    NULLABILITY_CHANGED = "NULLABILITY_CHANGED"
+    DESCRIPTION_UPDATED = "DESCRIPTION_UPDATED"
+    TAG_ASSIGNED = "TAG_ASSIGNED"
+    TAG_REMOVED = "TAG_REMOVED"
+    DESCRIPTION_DRIFT = "DESCRIPTION_DRIFT"
+
+
+class TableVersion(Base):
+    __tablename__ = "table_versions"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    table_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("catalog_tables.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    version_num: Mapped[int] = mapped_column(Integer, nullable=False)
+    snapshot_jsonb: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    created_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+
+    table: Mapped["CatalogTable"] = relationship(
+        "CatalogTable", back_populates="versions"
+    )
+    creator: Mapped[Optional["User"]] = relationship(
+        "User", foreign_keys=[created_by]
+    )
+    change_logs: Mapped[List["SchemaChangeLog"]] = relationship(
+        "SchemaChangeLog",
+        back_populates="version",
+    )
+
+    __table_args__ = (
+        UniqueConstraint("table_id", "version_num", name="uq_table_version"),
+    )
+
+
+class SchemaChangeLog(Base):
+    __tablename__ = "schema_change_logs"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    table_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("catalog_tables.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    version_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("table_versions.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    change_type: Mapped[SchemaChangeType] = mapped_column(
+        Enum(
+            SchemaChangeType,
+            name="schema_change_type_enum",
+            create_type=False,
+        ),
+        nullable=False,
+    )
+    column_name: Mapped[Optional[str]] = mapped_column(
+        String(255), nullable=True
+    )
+    old_value: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
+    new_value: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
+    actor_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+
+    table: Mapped["CatalogTable"] = relationship(
+        "CatalogTable", back_populates="change_logs"
+    )
+    version: Mapped[Optional["TableVersion"]] = relationship(
+        "TableVersion", back_populates="change_logs"
+    )
+    actor: Mapped[Optional["User"]] = relationship(
+        "User", foreign_keys=[actor_id]
+    )
+
+
+=== FILE: D:\datacatalog\backend\src\models\__init__.py ===
+from backend.src.models.ai_embeddings import CatalogTableEmbedding
+from backend.src.models.audit import AuditLog
+from backend.src.models.base import Base
+from backend.src.models.catalog import (
+    CatalogColumn,
+    CatalogTable,
+    ClassificationLevel,
+    DatabaseSchema,
+    LifecycleStatus,
+    TableType,
+    Tag,
+    TagAssignment,
+)
+from backend.src.models.connections import DatabaseConnection, DatabaseEngine, SyncSchedule
+from backend.src.models.identity import Group, GroupRole, Role, User, UserGroup, UserRole, UserStatus
+from backend.src.models.rbac import (
+    Category,
+    CategoryAssignment,
+    EntityType,
+    PermissionAction,
+    PermissionEffect,
+    PermissionRule,
+    ResourceType,
+)
+from backend.src.models.statistics import TableStatisticsHistory
+from backend.src.models.sync_jobs import SyncJob, SyncJobStatus, SyncTriggerType
+from backend.src.models.versioning import (
+    SchemaChangeLog,
+    SchemaChangeType,
+    TableVersion,
+)
+
+__all__ = [
+    "Base",
+    # Identity
+    "User",
+    "Role",
+    "UserRole",
+    "Group",
+    "UserGroup",
+    "GroupRole",
+    "UserStatus",
+    # RBAC
+    "PermissionRule",
+    "PermissionAction",
+    "PermissionEffect",
+    "ResourceType",
+    "Category",
+    "CategoryAssignment",
+    "EntityType",
+    # Connections
+    "DatabaseConnection",
+    "DatabaseEngine",
+    "SyncSchedule",
+    # Sync Jobs & Statistics
+    "SyncJob",
+    "SyncJobStatus",
+    "SyncTriggerType",
+    "TableStatisticsHistory",
+    # Catalog
+    "DatabaseSchema",
+    "CatalogTable",
+    "CatalogColumn",
+    "TableType",
+    "LifecycleStatus",
+    "ClassificationLevel",
+    "Tag",
+    "TagAssignment",
+    # Versioning
+    "TableVersion",
+    "SchemaChangeLog",
+    "SchemaChangeType",
+    # Audit
+    "AuditLog",
+    # AI Embeddings
+    "CatalogTableEmbedding",
+]
+
+=== FILE: D:\datacatalog\backend\src\core\celery_app.py ===
+from __future__ import annotations
+
+import logging
+from celery import Celery
+from kombu import Queue
+
+from backend.src.core.config import settings
+
+logger = logging.getLogger(__name__)
+
+# Canonical queue names
+QUEUE_PRIORITY = "metadata.priority"
+QUEUE_FAST = "metadata.fast"
+QUEUE_BULK = "metadata.bulk"
+
+# Initialize Celery app instance
+celery_app = Celery(
+    "enterprise_datacatalog",
+    broker=settings.CELERY_BROKER_URL,
+    backend=settings.CELERY_RESULT_BACKEND,
+)
+
+# Queue topology definitions
+task_queues = (
+    Queue(QUEUE_PRIORITY, routing_key=QUEUE_PRIORITY),
+    Queue(QUEUE_FAST, routing_key=QUEUE_FAST),
+    Queue(QUEUE_BULK, routing_key=QUEUE_BULK),
+)
+
+# Task routing mappings
+task_routes = {
+    "backend.src.services.workers.tasks.execute_metadata_sync_task": {"queue": QUEUE_BULK},
+    "backend.src.services.workers.tasks.test_connection_task": {"queue": QUEUE_FAST},
+    "backend.src.services.workers.tasks.manual_metadata_sync_task": {"queue": QUEUE_PRIORITY},
+}
+
+celery_app.conf.update(
+    task_queues=task_queues,
+    task_default_queue=QUEUE_BULK,
+    task_routes=task_routes,
+    task_acks_late=True,
+    worker_prefetch_multiplier=1,
+    task_time_limit=1800,
+    task_soft_time_limit=1500,
+    task_serializer="json",
+    result_serializer="json",
+    accept_content=["json"],
+    timezone="UTC",
+    enable_utc=True,
+    result_expires=86400,
+    broker_connection_timeout=1,
+    broker_connection_retry=False,
+)
+
+# Auto-discover worker tasks
+celery_app.autodiscover_tasks(["backend.src.services.workers"])
+
+
+def is_broker_available(broker_url: str = settings.CELERY_BROKER_URL) -> bool:
+    """Checks whether the Celery broker host/port is reachable."""
+    import socket
+    from urllib.parse import urlparse
+
+    try:
+        parsed = urlparse(broker_url)
+        host = parsed.hostname or "127.0.0.1"
+        port = parsed.port or 6379
+        with socket.create_connection((host, port), timeout=0.2):
+            return True
+    except Exception:
+        return False
+
+
+def has_active_celery_worker(timeout: float = 0.3) -> bool:
+    """
+    Checks whether the Celery broker is reachable and at least one worker process is actively responding.
+    Returns False quickly if Redis broker is down or no worker processes are active.
+    """
+    if not is_broker_available():
+        return False
+    try:
+        inspect = celery_app.control.inspect(timeout=timeout)
+        pings = inspect.ping() if inspect else None
+        return bool(pings and len(pings) > 0)
+    except Exception as exc:
+        logger.debug("Active worker inspection failed: %s", exc)
+        return False
+
+
+
+=== FILE: D:\datacatalog\backend\src\core\config.py ===
+from typing import Optional
+from pydantic import model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    PROJECT_NAME: str = "Enterprise Data Catalog"
+    VERSION: str = "1.0.0"
+    API_V1_STR: str = "/api/v1"
+    ENVIRONMENT: str = "development"
+
+    # PostgreSQL Database URL
+    DATABASE_URL: str = "postgresql+asyncpg://postgres:12345678@127.0.0.1:5432/enterprise_datacatalog"
+    DATABASE_SYNC_URL: str = "postgresql+psycopg2://postgres:12345678@127.0.0.1:5432/enterprise_datacatalog"
+
+    # Enterprise Connection Pool Settings (Optimized for 160k tables / 800 DBs concurrent access)
+    DB_POOL_SIZE: int = 20
+    DB_MAX_OVERFLOW: int = 40
+    DB_POOL_TIMEOUT: int = 30
+    DB_POOL_RECYCLE: int = 1800
+    DB_POOL_PRE_PING: bool = True
+    DB_ECHO: bool = False
+
+    # Security & Cryptography
+    CATALOG_MASTER_KEK: str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    ENCRYPTION_KEY: Optional[str] = None
+    JWT_SECRET_KEY: str = "change-this-in-production-to-a-secure-jwt-secret-key"
+    SECRET_KEY: Optional[str] = None
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+
+    # Redis & Celery Distributed Broker Configuration
+    REDIS_URL: str = "redis://redis:6379/0"
+    CELERY_BROKER_URL: str = "redis://redis:6379/0"
+    CELERY_RESULT_BACKEND: str = "redis://redis:6379/0"
+
+    # Local Ollama AI Copilot Configuration
+    OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
+    OLLAMA_LLM_MODEL: str = "qwen2.5:7b"
+    OLLAMA_EMBED_MODEL: str = "bge-m3"
+    OLLAMA_TIMEOUT_SECONDS: float = 45.0
+    AI_SAMPLING_ENABLED: bool = True
+    AI_SAMPLE_ROWS_LIMIT: int = 5
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=True,
+        extra="ignore",
+    )
+
+    @model_validator(mode="after")
+    def validate_production_security(self) -> "Settings":
+        if self.SECRET_KEY:
+            self.JWT_SECRET_KEY = self.SECRET_KEY
+        else:
+            self.SECRET_KEY = self.JWT_SECRET_KEY
+
+        if self.ENCRYPTION_KEY:
+            self.CATALOG_MASTER_KEK = self.ENCRYPTION_KEY
+        else:
+            self.ENCRYPTION_KEY = self.CATALOG_MASTER_KEK
+
+        env = (self.ENVIRONMENT or "").strip().lower()
+        if env in ("production", "prod"):
+            insecure_secrets = {
+                "change-this-in-production-to-a-secure-jwt-secret-key",
+                "secret",
+                "changeme",
+                "default",
+                "",
+            }
+            if not self.JWT_SECRET_KEY or self.JWT_SECRET_KEY in insecure_secrets or len(self.JWT_SECRET_KEY) < 16:
+                raise ValueError(
+                    "Production security violation: In production mode, a non-default SECRET_KEY / JWT_SECRET_KEY of at least 16 characters must be configured."
+                )
+
+            insecure_keks = {
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "",
+            }
+            if not self.CATALOG_MASTER_KEK or self.CATALOG_MASTER_KEK in insecure_keks:
+                raise ValueError(
+                    "Production security violation: In production mode, a non-default ENCRYPTION_KEY / CATALOG_MASTER_KEK (64 hex characters) must be configured."
+                )
+
+        return self
+
+
+settings: Settings = Settings()
+
+=== FILE: D:\datacatalog\backend\src\core\cron_validator.py ===
+from __future__ import annotations
+
+from typing import Dict, List, Tuple
+
+MONTH_NAMES: Dict[str, int] = {
+    "JAN": 1, "FEB": 2, "MAR": 3, "APR": 4, "MAY": 5, "JUN": 6,
+    "JUL": 7, "AUG": 8, "SEP": 9, "OCT": 10, "NOV": 11, "DEC": 12,
+}
+
+DOW_NAMES: Dict[str, int] = {
+    "SUN": 0, "MON": 1, "TUE": 2, "WED": 3, "THU": 4, "FRI": 5, "SAT": 6,
+}
+
+FIELD_BOUNDS: List[Tuple[str, int, int]] = [
+    ("minute", 0, 59),
+    ("hour", 0, 23),
+    ("day of month", 1, 31),
+    ("month", 1, 12),
+    ("day of week", 0, 7),
+]
+
+
+def _parse_token(token: str, name_map: Dict[str, int]) -> int:
+    token_upper = token.upper()
+    if token_upper in name_map:
+        return name_map[token_upper]
+    if not token.isdigit():
+        raise ValueError(f"Invalid integer value: '{token}'")
+    return int(token)
+
+
+def _validate_cron_field(field_str: str, field_name: str, min_val: int, max_val: int, name_map: Dict[str, int]) -> None:
+    if not field_str:
+        raise ValueError(f"Field '{field_name}' cannot be empty")
+
+    items = field_str.split(",")
+    for item in items:
+        if not item:
+            raise ValueError(f"Empty element in field '{field_name}'")
+
+        # Step expression: either */step or range/step
+        if "/" in item:
+            parts = item.split("/")
+            if len(parts) != 2:
+                raise ValueError(f"Invalid step expression '{item}' in field '{field_name}'")
+            base, step_str = parts[0], parts[1]
+            if not step_str.isdigit():
+                raise ValueError(f"Step '{step_str}' must be a positive integer in field '{field_name}'")
+            step = int(step_str)
+            if step < 1:
+                raise ValueError(f"Step '{step}' must be >= 1 in field '{field_name}'")
+
+            if base == "*":
+                continue
+            item = base
+
+        if item == "*":
+            continue
+
+        if "-" in item:
+            range_parts = item.split("-")
+            if len(range_parts) != 2:
+                raise ValueError(f"Invalid range expression '{item}' in field '{field_name}'")
+            start = _parse_token(range_parts[0], name_map)
+            end = _parse_token(range_parts[1], name_map)
+            if not (min_val <= start <= max_val) or not (min_val <= end <= max_val):
+                raise ValueError(
+                    f"Range values '{item}' must be between {min_val} and {max_val} in field '{field_name}'"
+                )
+            if start > end:
+                raise ValueError(f"Range start '{start}' must be <= end '{end}' in field '{field_name}'")
+        else:
+            val = _parse_token(item, name_map)
+            if not (min_val <= val <= max_val):
+                raise ValueError(
+                    f"Value '{val}' out of range [{min_val}, {max_val}] in field '{field_name}'"
+                )
+
+
+def validate_cron_expression(expression: str) -> None:
+    """
+    Rigorously validates standard 5-part cron syntax:
+    `<minute> <hour> <day of month> <month> <day of week>`.
+
+    Raises:
+        ValueError: If the cron expression does not contain exactly 5 valid fields.
+    """
+    if not isinstance(expression, str) or not expression.strip():
+        raise ValueError("Cron expression must be a non-empty string")
+
+    fields = expression.strip().split()
+    if len(fields) != 5:
+        raise ValueError(
+            f"Invalid cron expression: '{expression}'. Expected exactly 5 whitespace-separated fields, got {len(fields)}."
+        )
+
+    for i, (field_name, min_v, max_v) in enumerate(FIELD_BOUNDS):
+        name_map = {}
+        if field_name == "month":
+            name_map = MONTH_NAMES
+        elif field_name == "day of week":
+            name_map = DOW_NAMES
+
+        try:
+            _validate_cron_field(fields[i], field_name, min_v, max_v, name_map)
+        except ValueError as exc:
+            raise ValueError(f"Invalid cron field '{fields[i]}' for {field_name}: {str(exc)}") from exc
+
+
+=== FILE: D:\datacatalog\backend\src\core\database.py ===
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+import logging
+import time
+from typing import Any, Dict
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+
+from backend.src.core.config import settings
+
+# Enterprise-grade async engine pool configuration for high concurrency
+engine: AsyncEngine = create_async_engine(
+    settings.DATABASE_URL,
+    echo=settings.DB_ECHO,
+    future=True,
+    pool_size=settings.DB_POOL_SIZE,
+    max_overflow=settings.DB_MAX_OVERFLOW,
+    pool_timeout=settings.DB_POOL_TIMEOUT,
+    pool_recycle=settings.DB_POOL_RECYCLE,
+    pool_pre_ping=settings.DB_POOL_PRE_PING,
+)
+
+async_session_factory: async_sessionmaker[AsyncSession] = async_sessionmaker(
+    bind=engine,
+    class_=AsyncSession,
+    expire_on_commit=False,
+    autocommit=False,
+    autoflush=False,
+)
+
+
+async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
+    """
+    FastAPI dependency yielding a transactional AsyncSession.
+    Automatically commits changes when the request handler finishes cleanly.
+    Automatically rolls back transaction if an unhandled exception is raised.
+    Always closes the session in finally to release connection back to pool.
+    """
+    async with async_session_factory() as session:
+        try:
+            yield session
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            raise
+        finally:
+            await session.close()
+
+
+@asynccontextmanager
+async def get_session_context() -> AsyncGenerator[AsyncSession, None]:
+    """
+    Async context manager for background tasks, CLI commands, and worker jobs.
+    Usage:
+        async with get_session_context() as session:
+            await session.execute(...)
+    """
+    async with async_session_factory() as session:
+        try:
+            yield session
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            raise
+        finally:
+            await session.close()
+
+
+async def check_database_health() -> Dict[str, Any]:
+    """
+    Lightweight health check probe measuring connection latency and database version.
+    Returns structured diagnostic dictionary.
+    """
+    start_time = time.perf_counter()
+    async with engine.connect() as conn:
+        result = await conn.execute(text("SELECT version();"))
+        version_str: str = str(result.scalar_one())
+    elapsed_ms = (time.perf_counter() - start_time) * 1000.0
+
+    return {
+        "status": "HEALTHY",
+        "database_version": version_str,
+        "latency_ms": round(elapsed_ms, 2),
+        "pool_size": engine.pool.size(),
+        "checked_out_connections": engine.pool.checkedout(),
+        "overflow_connections": engine.pool.overflow(),
+    }
+
+
+logger = logging.getLogger(__name__)
+
+
+async def dispose_engine() -> None:
+    """Disposes all connection pool sockets cleanly during application shutdown."""
+    await engine.dispose()
+
+
+async def ensure_ai_embeddings_schema(target_engine: AsyncEngine) -> bool:
+    """
+    Safely initializes pgvector (when available) and creates the catalog_table_embeddings table.
+    Returns True if pgvector extension is active, False otherwise.
+    Never fails startup if pgvector OS extension is not installed.
+    """
+    from backend.src.models.ai_embeddings import CatalogTableEmbedding
+    from backend.src.models.base import Base
+
+    vector_enabled = False
+    async with target_engine.begin() as conn:
+        try:
+            async with conn.begin_nested():
+                await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector;"))
+        except Exception as exc:
+            logger.info("pgvector extension not available (falling back to JSONB embeddings): %s", exc)
+
+        await conn.run_sync(
+            lambda sync_conn: Base.metadata.create_all(
+                bind=sync_conn,
+                tables=[CatalogTableEmbedding.__table__],
+                checkfirst=True,
+            )
+        )
+
+        ext_res = await conn.execute(
+            text("SELECT 1 FROM pg_extension WHERE extname = 'vector';")
+        )
+        vector_enabled = ext_res.scalar_one_or_none() is not None
+
+        if vector_enabled:
+            try:
+                async with conn.begin_nested():
+                    await conn.execute(
+                        text("ALTER TABLE catalog_table_embeddings ADD COLUMN IF NOT EXISTS embedding_vec vector;")
+                    )
+            except Exception as exc:
+                logger.warning("Could not add embedding_vec column: %s", exc)
+
+            try:
+                async with conn.begin_nested():
+                    await conn.execute(
+                        text(
+                            "CREATE INDEX IF NOT EXISTS idx_catalog_table_embeddings_vec_hnsw "
+                            "ON catalog_table_embeddings USING hnsw (embedding_vec vector_cosine_ops);"
+                        )
+                    )
+            except Exception as exc:
+                logger.debug("Skipping HNSW index creation on untyped vector column: %s", exc)
+
+    return vector_enabled
+
+=== FILE: D:\datacatalog\backend\alembic\versions\001_users_and_rbac.py ===
+"""Database Schema & Alembic Migration for Users and RBAC
+
+Revision ID: 001_users_and_rbac
+Revises: 
+Create Date: 2026-11-10 09:00:00.000000
+
+"""
+from typing import Sequence, Union
+
+from alembic import op
+import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import UUID
+
+# revision identifiers, used by Alembic.
+revision: str = "001_users_and_rbac"
+down_revision: Union[str, None] = None
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    # 1. PostgreSQL Extensions
+    op.execute('CREATE EXTENSION IF NOT EXISTS "uuid-ossp";')
+    op.execute('CREATE EXTENSION IF NOT EXISTS "pg_trgm";')
+    op.execute('CREATE EXTENSION IF NOT EXISTS "btree_gist";')
+
+    # 2. ENUM Types with idempotent creation
+    op.execute("""
+    DO $$
+    BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'user_status_enum') THEN
+            CREATE TYPE user_status_enum AS ENUM ('ACTIVE', 'SUSPENDED', 'DEACTIVATED');
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'permission_action_enum') THEN
+            CREATE TYPE permission_action_enum AS ENUM (
+                'VIEW_METADATA', 'EDIT_DESCRIPTION', 'MANAGE_TAGS',
+                'MANAGE_CONNECTIONS', 'VIEW_AUDIT_LOGS', 'EXPORT_REPORTS'
+            );
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'permission_effect_enum') THEN
+            CREATE TYPE permission_effect_enum AS ENUM ('ALLOW', 'DENY');
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'resource_type_enum') THEN
+            CREATE TYPE resource_type_enum AS ENUM (
+                'GLOBAL', 'DATABASE', 'SCHEMA', 'TABLE', 'COLUMN', 'CATEGORY'
+            );
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'entity_type_enum') THEN
+            CREATE TYPE entity_type_enum AS ENUM ('DATABASE', 'SCHEMA', 'TABLE', 'COLUMN');
+        END IF;
+    END$$;
+    """)
+
+    # 3. Users Table
+    op.create_table(
+        "users",
+        sa.Column("id", UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
+        sa.Column("username", sa.String(100), nullable=False, unique=True),
+        sa.Column("email", sa.String(255), nullable=False, unique=True),
+        sa.Column("hashed_password", sa.String(255), nullable=False),
+        sa.Column("full_name", sa.String(255), nullable=False),
+        sa.Column(
+            "status",
+            sa.Enum("ACTIVE", "SUSPENDED", "DEACTIVATED", name="user_status_enum", create_type=False),
+            nullable=False,
+            server_default="ACTIVE",
+        ),
+        sa.Column("is_superadmin", sa.Boolean(), nullable=False, server_default=sa.text("false")),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("clock_timestamp()")),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("clock_timestamp()")),
+    )
+    op.create_index("ix_users_username", "users", ["username"], unique=True)
+    op.create_index("ix_users_email", "users", ["email"], unique=True)
+
+    # 4. Roles Table
+    op.create_table(
+        "roles",
+        sa.Column("id", UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
+        sa.Column("name", sa.String(100), nullable=False, unique=True),
+        sa.Column("description", sa.Text(), nullable=True),
+        sa.Column("is_system_role", sa.Boolean(), nullable=False, server_default=sa.text("false")),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("clock_timestamp()")),
+    )
+
+    # 5. UserRoles Table
+    op.create_table(
+        "user_roles",
+        sa.Column("user_id", UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+        sa.Column("role_id", UUID(as_uuid=True), sa.ForeignKey("roles.id", ondelete="CASCADE"), primary_key=True),
+        sa.Column("assigned_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("clock_timestamp()")),
+        sa.Column("assigned_by", UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
+    )
+
+    # 6. PermissionRules Table
+    op.create_table(
+        "permission_rules",
+        sa.Column("id", UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
+        sa.Column("role_id", UUID(as_uuid=True), sa.ForeignKey("roles.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "resource_type",
+            sa.Enum("GLOBAL", "DATABASE", "SCHEMA", "TABLE", "COLUMN", "CATEGORY", name="resource_type_enum", create_type=False),
+            nullable=False,
+        ),
+        sa.Column("resource_id", UUID(as_uuid=True), nullable=True),
+        sa.Column(
+            "action",
+            sa.Enum(
+                "VIEW_METADATA", "EDIT_DESCRIPTION", "MANAGE_TAGS",
+                "MANAGE_CONNECTIONS", "VIEW_AUDIT_LOGS", "EXPORT_REPORTS",
+                name="permission_action_enum",
+                create_type=False,
+            ),
+            nullable=False,
+        ),
+        sa.Column(
+            "effect",
+            sa.Enum("ALLOW", "DENY", name="permission_effect_enum", create_type=False),
+            nullable=False,
+            server_default="ALLOW",
+        ),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("clock_timestamp()")),
+    )
+    # Composite index for sub-100ms RBAC evaluation
+    op.create_index(
+        "idx_perm_rules_eval",
+        "permission_rules",
+        ["role_id", "action", "effect", "resource_type", "resource_id"],
+    )
+
+    # 7. Categories Table (Hierarchical Self-Referencing Tree)
+    op.create_table(
+        "categories",
+        sa.Column("id", UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
+        sa.Column("name", sa.String(200), nullable=False),
+        sa.Column("description", sa.Text(), nullable=True),
+        sa.Column("parent_id", UUID(as_uuid=True), sa.ForeignKey("categories.id", ondelete="CASCADE"), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("clock_timestamp()")),
+    )
+
+    # 8. Category Assignments Table
+    op.create_table(
+        "category_assignments",
+        sa.Column("id", UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
+        sa.Column("category_id", UUID(as_uuid=True), sa.ForeignKey("categories.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "entity_type",
+            sa.Enum("DATABASE", "SCHEMA", "TABLE", "COLUMN", name="entity_type_enum", create_type=False),
+            nullable=False,
+        ),
+        sa.Column("entity_id", UUID(as_uuid=True), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("clock_timestamp()")),
+        sa.UniqueConstraint("category_id", "entity_type", "entity_id", name="uq_cat_assign"),
+    )
+    op.create_index(
+        "idx_cat_assign_lookup",
+        "category_assignments",
+        ["entity_type", "entity_id", "category_id"],
+    )
+
+
+def downgrade() -> None:
+    op.drop_table("category_assignments")
+    op.drop_table("categories")
+    op.drop_table("permission_rules")
+    op.drop_table("user_roles")
+    op.drop_table("roles")
+    op.drop_table("users")
+
+    op.execute("DROP TYPE IF EXISTS entity_type_enum;")
+    op.execute("DROP TYPE IF EXISTS resource_type_enum;")
+    op.execute("DROP TYPE IF EXISTS permission_effect_enum;")
+    op.execute("DROP TYPE IF EXISTS permission_action_enum;")
+    op.execute("DROP TYPE IF EXISTS user_status_enum;")
+
+=== FILE: D:\datacatalog\backend\alembic\versions\002_baseline_schema.py ===
+"""Baseline Enterprise Catalog Schema, Partitions & Materialized Views
+
+Revision ID: 002_baseline_schema
+Revises: 001_users_and_rbac
+Create Date: 2026-11-10 10:00:00.000000
+
+"""
+from typing import Sequence, Union
+
+from alembic import op
+import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import UUID
+
+# revision identifiers, used by Alembic.
+revision: str = "002_baseline_schema"
+down_revision: Union[str, None] = "001_users_and_rbac"
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    # 1. Idempotent ENUM Types
+    op.execute("""
+    DO $$
+    BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'database_engine_enum') THEN
+            CREATE TYPE database_engine_enum AS ENUM ('POSTGRESQL', 'MSSQL', 'ORACLE', 'MYSQL', 'CLICKHOUSE');
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'table_type_enum') THEN
+            CREATE TYPE table_type_enum AS ENUM ('TABLE', 'VIEW', 'MATERIALIZED_VIEW', 'EXTERNAL_TABLE');
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'lifecycle_status_enum') THEN
+            CREATE TYPE lifecycle_status_enum AS ENUM ('ACTIVE', 'DEPRECATED', 'DELETED');
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'classification_level_enum') THEN
+            CREATE TYPE classification_level_enum AS ENUM ('PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'PII');
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'schema_change_type_enum') THEN
+            CREATE TYPE schema_change_type_enum AS ENUM (
+                'COLUMN_ADDED', 'COLUMN_DROPPED', 'TYPE_CHANGED',
+                'NULLABILITY_CHANGED', 'DESCRIPTION_UPDATED', 'TAG_ASSIGNED', 'TAG_REMOVED'
+            );
+        END IF;
+    END$$;
+    """)
+
+    # 2. Database Connections & Sync Schedules
+    op.execute("""
+    CREATE TABLE IF NOT EXISTS database_connections (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        name VARCHAR(200) NOT NULL UNIQUE,
+        engine_type database_engine_enum NOT NULL,
+        host VARCHAR(255) NOT NULL,
+        port INTEGER NOT NULL,
+        database_name VARCHAR(255) NOT NULL,
+        default_schema VARCHAR(100),
+        owner VARCHAR(255) NOT NULL,
+        kek_version INTEGER NOT NULL DEFAULT 1,
+        encrypted_dek BYTEA NOT NULL,
+        encrypted_credentials BYTEA NOT NULL,
+        custom_params JSONB NOT NULL DEFAULT '{}'::jsonb,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+    );
+
+    CREATE TABLE IF NOT EXISTS sync_schedules (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        connection_id UUID NOT NULL UNIQUE REFERENCES database_connections(id) ON DELETE CASCADE,
+        cron_expression VARCHAR(100) NOT NULL,
+        is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        last_run_at TIMESTAMPTZ,
+        last_run_status VARCHAR(50),
+        last_run_message TEXT,
+        next_run_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+    );
+    """)
+
+    # 3. Core Metadata Hierarchy (Schemas, CatalogTables, CatalogColumns)
+    op.execute("""
+    CREATE TABLE IF NOT EXISTS schemas (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        connection_id UUID NOT NULL REFERENCES database_connections(id) ON DELETE CASCADE,
+        name VARCHAR(255) NOT NULL,
+        description TEXT,
+        owner VARCHAR(255),
+        status lifecycle_status_enum NOT NULL DEFAULT 'ACTIVE',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+        CONSTRAINT uq_connection_schema UNIQUE (connection_id, name)
+    );
+
+    CREATE TABLE IF NOT EXISTS catalog_tables (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        schema_id UUID NOT NULL REFERENCES schemas(id) ON DELETE CASCADE,
+        name VARCHAR(255) NOT NULL,
+        table_type table_type_enum NOT NULL DEFAULT 'TABLE',
+        row_count_estimate BIGINT NOT NULL DEFAULT 0,
+        size_bytes BIGINT NOT NULL DEFAULT 0,
+        source_description TEXT,
+        approved_description TEXT,
+        effective_description TEXT GENERATED ALWAYS AS (
+            COALESCE(NULLIF(source_description, ''), approved_description)
+        ) STORED,
+        owner VARCHAR(255),
+        status lifecycle_status_enum NOT NULL DEFAULT 'ACTIVE',
+        custom_properties JSONB NOT NULL DEFAULT '{}'::jsonb,
+        search_vector tsvector GENERATED ALWAYS AS (
+            to_tsvector('english',
+                coalesce(name, '') || ' ' ||
+                coalesce(source_description, '') || ' ' ||
+                coalesce(approved_description, '') || ' ' ||
+                coalesce(owner, '')
+            )
+        ) STORED,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+        CONSTRAINT uq_schema_table UNIQUE (schema_id, name)
+    );
+
+    CREATE TABLE IF NOT EXISTS catalog_columns (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        table_id UUID NOT NULL REFERENCES catalog_tables(id) ON DELETE CASCADE,
+        name VARCHAR(255) NOT NULL,
+        ordinal_position INTEGER NOT NULL,
+        data_type VARCHAR(100) NOT NULL,
+        raw_data_type VARCHAR(255) NOT NULL,
+        is_nullable BOOLEAN NOT NULL DEFAULT TRUE,
+        is_primary_key BOOLEAN NOT NULL DEFAULT FALSE,
+        is_foreign_key BOOLEAN NOT NULL DEFAULT FALSE,
+        default_value TEXT,
+        source_description TEXT,
+        approved_description TEXT,
+        effective_description TEXT GENERATED ALWAYS AS (
+            COALESCE(NULLIF(source_description, ''), approved_description)
+        ) STORED,
+        classification_level classification_level_enum NOT NULL DEFAULT 'INTERNAL',
+        status lifecycle_status_enum NOT NULL DEFAULT 'ACTIVE',
+        search_vector tsvector GENERATED ALWAYS AS (
+            to_tsvector('english',
+                coalesce(name, '') || ' ' ||
+                coalesce(data_type, '') || ' ' ||
+                coalesce(source_description, '') || ' ' ||
+                coalesce(approved_description, '')
+            )
+        ) STORED,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+        CONSTRAINT uq_table_column UNIQUE (table_id, name)
+    );
+    """)
+
+    # 4. Tags & Assignments
+    op.execute("""
+    CREATE TABLE IF NOT EXISTS tags (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        name VARCHAR(100) NOT NULL UNIQUE,
+        color VARCHAR(7) NOT NULL DEFAULT '#1976D2',
+        description TEXT,
+        is_governed BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+    );
+
+    CREATE TABLE IF NOT EXISTS tag_assignments (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tag_id UUID NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+        entity_type entity_type_enum NOT NULL,
+        entity_id UUID NOT NULL,
+        assigned_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        assigned_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+        CONSTRAINT uq_tag_assignment UNIQUE (tag_id, entity_type, entity_id)
+    );
+    """)
+
+    # 5. Table History & Schema Versioning
+    op.execute("""
+    CREATE TABLE IF NOT EXISTS table_versions (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        table_id UUID NOT NULL REFERENCES catalog_tables(id) ON DELETE CASCADE,
+        version_num INTEGER NOT NULL,
+        snapshot_jsonb JSONB NOT NULL,
+        created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+        CONSTRAINT uq_table_version UNIQUE (table_id, version_num)
+    );
+
+    CREATE TABLE IF NOT EXISTS schema_change_logs (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        table_id UUID NOT NULL REFERENCES catalog_tables(id) ON DELETE CASCADE,
+        version_id UUID REFERENCES table_versions(id) ON DELETE SET NULL,
+        change_type schema_change_type_enum NOT NULL,
+        column_name VARCHAR(255),
+        old_value JSONB,
+        new_value JSONB,
+        actor_id UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+    );
+    """)
+
+    # 6. Partitioned Immutable Audit Logs & Immutability Rules
+    op.execute("""
+    CREATE TABLE IF NOT EXISTS audit_logs (
+        id UUID NOT NULL DEFAULT gen_random_uuid(),
+        actor_id UUID REFERENCES users(id) ON DELETE SET NULL,
+        actor_username VARCHAR(100) NOT NULL,
+        ip_address INET,
+        user_agent VARCHAR(500),
+        action VARCHAR(100) NOT NULL,
+        entity_type entity_type_enum NOT NULL,
+        entity_id UUID NOT NULL,
+        diff_jsonb JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+        PRIMARY KEY (id, created_at)
+    ) PARTITION BY RANGE (created_at);
+
+    CREATE TABLE IF NOT EXISTS audit_logs_y2026m11 PARTITION OF audit_logs
+        FOR VALUES FROM ('2026-11-01 00:00:00+00') TO ('2026-12-01 00:00:00+00');
+    CREATE TABLE IF NOT EXISTS audit_logs_y2026m12 PARTITION OF audit_logs
+        FOR VALUES FROM ('2026-12-01 00:00:00+00') TO ('2027-01-01 00:00:00+00');
+    CREATE TABLE IF NOT EXISTS audit_logs_y2027m01 PARTITION OF audit_logs
+        FOR VALUES FROM ('2027-01-01 00:00:00+00') TO ('2027-02-01 00:00:00+00');
+    CREATE TABLE IF NOT EXISTS audit_logs_y2027m02 PARTITION OF audit_logs
+        FOR VALUES FROM ('2027-02-01 00:00:00+00') TO ('2027-03-01 00:00:00+00');
+
+    -- Prohibit UPDATE and DELETE on audit_logs
+    DROP RULE IF EXISTS audit_logs_no_update ON audit_logs;
+    CREATE RULE audit_logs_no_update AS ON UPDATE TO audit_logs DO INSTEAD NOTHING;
+
+    DROP RULE IF EXISTS audit_logs_no_delete ON audit_logs;
+    CREATE RULE audit_logs_no_delete AS ON DELETE TO audit_logs DO INSTEAD NOTHING;
+    """)
+
+    # 7. High-Performance Composite B-Tree & GIN Indexes (Sub-100ms across 160k tables & 5M columns)
+    op.execute("""
+    CREATE INDEX IF NOT EXISTS idx_tables_keyset_schema ON catalog_tables (schema_id, name ASC, id ASC)
+        WHERE status != 'DELETED';
+    CREATE INDEX IF NOT EXISTS idx_tables_keyset_global ON catalog_tables (name ASC, id ASC)
+        WHERE status != 'DELETED';
+    CREATE INDEX IF NOT EXISTS idx_columns_keyset_table ON catalog_columns (table_id, ordinal_position ASC, id ASC)
+        WHERE status != 'DELETED';
+    CREATE INDEX IF NOT EXISTS idx_columns_classification ON catalog_columns (classification_level, table_id);
+
+    CREATE INDEX IF NOT EXISTS idx_tables_search_vector_gin ON catalog_tables USING GIN (search_vector);
+    CREATE INDEX IF NOT EXISTS idx_columns_search_vector_gin ON catalog_columns USING GIN (search_vector);
+
+    CREATE INDEX IF NOT EXISTS idx_tables_name_trgm_gin ON catalog_tables USING GIN (name gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_columns_name_trgm_gin ON catalog_columns USING GIN (name gin_trgm_ops);
+
+    CREATE INDEX IF NOT EXISTS idx_tag_assignments_lookup ON tag_assignments (entity_type, entity_id, tag_id);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_actor_created ON audit_logs (actor_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_entity_created ON audit_logs (entity_type, entity_id, created_at DESC);
+    """)
+
+    # 8. PostgreSQL Materialized Views for Executive Governance Dashboard
+    op.execute("""
+    DROP MATERIALIZED VIEW IF EXISTS mv_metadata_completeness CASCADE;
+    CREATE MATERIALIZED VIEW mv_metadata_completeness AS
+    SELECT 
+        d.id AS connection_id,
+        d.name AS database_name,
+        COUNT(DISTINCT s.id) AS schema_count,
+        COUNT(DISTINCT t.id) AS table_count,
+        COUNT(DISTINCT c.id) AS column_count,
+        COUNT(DISTINCT t.id) FILTER (WHERE t.effective_description IS NOT NULL AND t.effective_description <> '') AS tables_with_desc,
+        COUNT(DISTINCT t.id) FILTER (WHERE t.owner IS NOT NULL AND t.owner <> '') AS tables_with_owner,
+        ROUND(
+            (COUNT(DISTINCT t.id) FILTER (WHERE t.effective_description IS NOT NULL AND t.effective_description <> '')::numeric / 
+             NULLIF(COUNT(DISTINCT t.id), 0)) * 100, 2
+        ) AS table_desc_completeness_pct
+    FROM database_connections d
+    LEFT JOIN schemas s ON s.connection_id = d.id AND s.status != 'DELETED'
+    LEFT JOIN catalog_tables t ON t.schema_id = s.id AND t.status != 'DELETED'
+    LEFT JOIN catalog_columns c ON c.table_id = t.id AND c.status != 'DELETED'
+    GROUP BY d.id, d.name;
+
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_mv_metadata_completeness ON mv_metadata_completeness (connection_id);
+
+    DROP MATERIALIZED VIEW IF EXISTS mv_classification_distribution CASCADE;
+    CREATE MATERIALIZED VIEW mv_classification_distribution AS
+    SELECT 
+        c.classification_level,
+        COUNT(c.id) AS column_count,
+        COUNT(DISTINCT c.table_id) AS affected_table_count
+    FROM catalog_columns c
+    WHERE c.status != 'DELETED'
+    GROUP BY c.classification_level;
+
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_mv_classification_distribution ON mv_classification_distribution (classification_level);
+    """)
+
+
+def downgrade() -> None:
+    op.execute("DROP MATERIALIZED VIEW IF EXISTS mv_classification_distribution CASCADE;")
+    op.execute("DROP MATERIALIZED VIEW IF EXISTS mv_metadata_completeness CASCADE;")
+
+    op.execute("DROP TABLE IF EXISTS audit_logs CASCADE;")
+    op.execute("DROP TABLE IF EXISTS schema_change_logs CASCADE;")
+    op.execute("DROP TABLE IF EXISTS table_versions CASCADE;")
+    op.execute("DROP TABLE IF EXISTS tag_assignments CASCADE;")
+    op.execute("DROP TABLE IF EXISTS tags CASCADE;")
+    op.execute("DROP TABLE IF EXISTS catalog_columns CASCADE;")
+    op.execute("DROP TABLE IF EXISTS catalog_tables CASCADE;")
+    op.execute("DROP TABLE IF EXISTS schemas CASCADE;")
+    op.execute("DROP TABLE IF EXISTS sync_schedules CASCADE;")
+    op.execute("DROP TABLE IF EXISTS database_connections CASCADE;")
+
+    op.execute("DROP TYPE IF EXISTS schema_change_type_enum;")
+    op.execute("DROP TYPE IF EXISTS classification_level_enum;")
+    op.execute("DROP TYPE IF EXISTS lifecycle_status_enum;")
+    op.execute("DROP TYPE IF EXISTS table_type_enum;")
+    op.execute("DROP TYPE IF EXISTS database_engine_enum;")
+
+
+=== FILE: D:\datacatalog\backend\alembic\versions\003_groups_and_user_access.py ===
+"""Database Schema & Alembic Migration for Groups, Group Roles, User Groups, and Direct User Permissions
+
+Revision ID: 003_groups_and_user_access
+Revises: 002_baseline_schema
+Create Date: 2026-11-14 13:00:00.000000
+
+"""
+from typing import Sequence, Union
+
+from alembic import op
+import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import UUID
+
+# revision identifiers, used by Alembic.
+revision: str = "003_groups_and_user_access"
+down_revision: Union[str, None] = "002_baseline_schema"
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    # 1. Alter users table to add phone and last_login_at
+    op.add_column("users", sa.Column("phone", sa.String(50), nullable=True))
+    op.add_column("users", sa.Column("last_login_at", sa.DateTime(timezone=True), nullable=True))
+
+    # 2. Create groups table
+    op.create_table(
+        "groups",
+        sa.Column("id", UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
+        sa.Column("name", sa.String(100), nullable=False, unique=True),
+        sa.Column("description", sa.Text(), nullable=True),
+        sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.text("true")),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("clock_timestamp()")),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("clock_timestamp()")),
+    )
+    op.create_index("ix_groups_name", "groups", ["name"], unique=True)
+
+    # 3. Create user_groups table (many-to-many between users and groups)
+    op.create_table(
+        "user_groups",
+        sa.Column("user_id", UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+        sa.Column("group_id", UUID(as_uuid=True), sa.ForeignKey("groups.id", ondelete="CASCADE"), primary_key=True),
+        sa.Column("assigned_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("clock_timestamp()")),
+        sa.Column("assigned_by", UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
+    )
+    op.create_index("ix_user_groups_user_id", "user_groups", ["user_id"])
+    op.create_index("ix_user_groups_group_id", "user_groups", ["group_id"])
+
+    # 4. Create group_roles table (roles granted to all members of a group)
+    op.create_table(
+        "group_roles",
+        sa.Column("group_id", UUID(as_uuid=True), sa.ForeignKey("groups.id", ondelete="CASCADE"), primary_key=True),
+        sa.Column("role_id", UUID(as_uuid=True), sa.ForeignKey("roles.id", ondelete="CASCADE"), primary_key=True),
+        sa.Column("assigned_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("clock_timestamp()")),
+        sa.Column("assigned_by", UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
+    )
+    op.create_index("ix_group_roles_group_id", "group_roles", ["group_id"])
+    op.create_index("ix_group_roles_role_id", "group_roles", ["role_id"])
+
+    # 5. Alter permission_rules table to support direct User & Group permission assignments
+    # Make role_id nullable
+    op.alter_column("permission_rules", "role_id", nullable=True)
+
+    # Add user_id and group_id
+    op.add_column("permission_rules", sa.Column("user_id", UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=True))
+    op.add_column("permission_rules", sa.Column("group_id", UUID(as_uuid=True), sa.ForeignKey("groups.id", ondelete="CASCADE"), nullable=True))
+
+    # Add indexes for efficient evaluation of direct user rules and group rules
+    op.create_index(
+        "idx_perm_rules_user_eval",
+        "permission_rules",
+        ["user_id", "action", "effect", "resource_type", "resource_id"],
+    )
+    op.create_index(
+        "idx_perm_rules_group_eval",
+        "permission_rules",
+        ["group_id", "action", "effect", "resource_type", "resource_id"],
+    )
+
+
+def downgrade() -> None:
+    op.drop_index("idx_perm_rules_group_eval", table_name="permission_rules")
+    op.drop_index("idx_perm_rules_user_eval", table_name="permission_rules")
+    op.drop_column("permission_rules", "group_id")
+    op.drop_column("permission_rules", "user_id")
+    op.alter_column("permission_rules", "role_id", nullable=False)
+
+    op.drop_index("ix_group_roles_role_id", table_name="group_roles")
+    op.drop_index("ix_group_roles_group_id", table_name="group_roles")
+    op.drop_table("group_roles")
+
+    op.drop_index("ix_user_groups_group_id", table_name="user_groups")
+    op.drop_index("ix_user_groups_user_id", table_name="user_groups")
+    op.drop_table("user_groups")
+
+    op.drop_index("ix_groups_name", table_name="groups")
+    op.drop_table("groups")
+
+    op.drop_column("users", "last_login_at")
+    op.drop_column("users", "phone")
+
+=== FILE: D:\datacatalog\backend\alembic\versions\004_add_category_status.py ===
+"""add category status
+
+Revision ID: 004_add_category_status
+Revises: 003_groups_and_user_access
+Create Date: 2026-11-14
+
+"""
+from typing import Sequence, Union
+from alembic import op
+import sqlalchemy as sa
+
+revision: str = '004_add_category_status'
+down_revision: Union[str, None] = '003_groups_and_user_access'
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    op.add_column(
+        'categories',
+        sa.Column('status', sa.String(50), nullable=False, server_default='ACTIVE')
+    )
+
+
+def downgrade() -> None:
+    op.drop_column('categories', 'status')
+
+=== FILE: D:\datacatalog\backend\alembic\versions\004_phase2_sync_and_stats.py ===
+"""Phase 2 database schema: sync_jobs, table_statistics_history, circuit-breaker columns, and description drift.
+
+Revision ID: 004_phase2_sync_and_stats
+Revises: 006_perm_integrity_partitions
+Create Date: 2026-11-16
+"""
+from typing import Sequence, Union
+
+from alembic import op
+import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
+
+revision: str = "004_phase2_sync_and_stats"
+down_revision: Union[str, None] = "006_perm_integrity_partitions"
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    # 1. Extend schema_change_type_enum with DESCRIPTION_DRIFT
+    op.execute("ALTER TYPE schema_change_type_enum ADD VALUE IF NOT EXISTS 'DESCRIPTION_DRIFT'")
+
+    # 2. Table: sync_jobs
+    op.create_table(
+        "sync_jobs",
+        sa.Column(
+            "id",
+            postgresql.UUID(as_uuid=True),
+            primary_key=True,
+            server_default=sa.text("gen_random_uuid()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "connection_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("database_connections.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column(
+            "schedule_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("sync_schedules.id", ondelete="SET NULL"),
+            nullable=True,
+        ),
+        sa.Column(
+            "status",
+            sa.String(length=50),
+            nullable=False,
+            server_default="QUEUED",
+        ),
+        sa.Column(
+            "triggered_by",
+            sa.String(length=50),
+            nullable=False,
+            server_default="SCHEDULE",
+        ),
+        sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("duration_ms", sa.Integer(), nullable=True),
+        sa.Column("tables_scanned", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("tables_created", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("tables_updated", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("tables_deleted", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("columns_scanned", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("changes_detected", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("error_message", sa.Text(), nullable=True),
+        sa.Column(
+            "error_trace_jsonb",
+            postgresql.JSONB(astext_type=sa.Text()),
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            nullable=False,
+            server_default=sa.text("clock_timestamp()"),
+        ),
+    )
+
+    op.create_index(
+        "idx_sync_jobs_connection_started",
+        "sync_jobs",
+        ["connection_id", sa.text("started_at DESC")],
+    )
+    op.create_index(
+        "idx_sync_jobs_status",
+        "sync_jobs",
+        ["status"],
+    )
+    op.create_index(
+        "idx_sync_jobs_created_at",
+        "sync_jobs",
+        [sa.text("created_at DESC")],
+    )
+
+    # 3. Table: table_statistics_history
+    op.create_table(
+        "table_statistics_history",
+        sa.Column(
+            "id",
+            postgresql.UUID(as_uuid=True),
+            primary_key=True,
+            server_default=sa.text("gen_random_uuid()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "table_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("catalog_tables.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column(
+            "recorded_at",
+            sa.DateTime(timezone=True),
+            nullable=False,
+            server_default=sa.text("clock_timestamp()"),
+        ),
+        sa.Column("row_count_estimate", sa.BigInteger(), nullable=False, server_default="0"),
+        sa.Column("size_bytes", sa.BigInteger(), nullable=False, server_default="0"),
+        sa.Column(
+            "sync_job_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("sync_jobs.id", ondelete="SET NULL"),
+            nullable=True,
+        ),
+    )
+
+    op.create_index(
+        "idx_table_stats_table_time",
+        "table_statistics_history",
+        ["table_id", sa.text("recorded_at DESC")],
+    )
+    op.create_index(
+        "idx_table_stats_sync_job",
+        "table_statistics_history",
+        ["sync_job_id"],
+    )
+
+    # 4. Column additions: sync_schedules circuit breaker
+    op.add_column(
+        "sync_schedules",
+        sa.Column("consecutive_failures", sa.Integer(), nullable=False, server_default="0"),
+    )
+    op.add_column(
+        "sync_schedules",
+        sa.Column("circuit_state", sa.String(length=20), nullable=False, server_default="CLOSED"),
+    )
+    op.add_column(
+        "sync_schedules",
+        sa.Column("cooldown_until", sa.DateTime(timezone=True), nullable=True),
+    )
+
+    # 5. Column additions: description drift
+    op.add_column(
+        "catalog_tables",
+        sa.Column("description_drift_detected", sa.Boolean(), nullable=False, server_default=sa.text("false")),
+    )
+    op.add_column(
+        "catalog_columns",
+        sa.Column("description_drift_detected", sa.Boolean(), nullable=False, server_default=sa.text("false")),
+    )
+
+
+def downgrade() -> None:
+    # 5. Drop description drift columns
+    op.drop_column("catalog_columns", "description_drift_detected")
+    op.drop_column("catalog_tables", "description_drift_detected")
+
+    # 4. Drop circuit breaker columns
+    op.drop_column("sync_schedules", "cooldown_until")
+    op.drop_column("sync_schedules", "circuit_state")
+    op.drop_column("sync_schedules", "consecutive_failures")
+
+    # 3. Drop table_statistics_history
+    op.drop_index("idx_table_stats_sync_job", table_name="table_statistics_history")
+    op.drop_index("idx_table_stats_table_time", table_name="table_statistics_history")
+    op.drop_table("table_statistics_history")
+
+    # 2. Drop sync_jobs
+    op.drop_index("idx_sync_jobs_created_at", table_name="sync_jobs")
+    op.drop_index("idx_sync_jobs_status", table_name="sync_jobs")
+    op.drop_index("idx_sync_jobs_connection_started", table_name="sync_jobs")
+    op.drop_table("sync_jobs")
+
+=== FILE: D:\datacatalog\backend\alembic\versions\005_admin_governance_upgrade.py ===
+"""Admin governance upgrade: permissions, mongodb, curation, and user access constraints
+
+Revision ID: 005_admin_governance_upgrade
+Revises: 004_add_category_status
+Create Date: 2026-11-15
+"""
+from typing import Sequence, Union
+
+from alembic import op
+import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import UUID
+
+revision: str = '005_admin_governance_upgrade'
+down_revision: Union[str, None] = '004_add_category_status'
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    # 1. Update ENUM types outside transaction block
+    op.execute("COMMIT")
+    op.execute("ALTER TYPE permission_action_enum ADD VALUE IF NOT EXISTS 'MANAGE_CATEGORIES'")
+    op.execute("ALTER TYPE permission_action_enum ADD VALUE IF NOT EXISTS 'MANAGE_USERS'")
+    op.execute("ALTER TYPE permission_action_enum ADD VALUE IF NOT EXISTS 'MANAGE_ROLES'")
+    op.execute("ALTER TYPE permission_action_enum ADD VALUE IF NOT EXISTS 'MANAGE_SCHEDULES'")
+    op.execute("ALTER TYPE database_engine_enum ADD VALUE IF NOT EXISTS 'MONGODB'")
+    op.execute("ALTER TYPE entity_type_enum ADD VALUE IF NOT EXISTS 'USER'")
+    op.execute("ALTER TYPE entity_type_enum ADD VALUE IF NOT EXISTS 'ROLE'")
+    op.execute("ALTER TYPE entity_type_enum ADD VALUE IF NOT EXISTS 'CATEGORY'")
+    op.execute("BEGIN")
+
+    # 2. Add columns to catalog_tables
+    op.add_column("catalog_tables", sa.Column("ai_suggested_description", sa.Text(), nullable=True))
+    op.add_column("catalog_tables", sa.Column("description_source", sa.String(50), nullable=False, server_default="SOURCE_DB"))
+    op.add_column("catalog_tables", sa.Column("curated_by_id", UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True))
+    op.add_column("catalog_tables", sa.Column("curated_by_username", sa.String(100), nullable=True))
+    op.add_column("catalog_tables", sa.Column("curated_at", sa.DateTime(timezone=True), nullable=True))
+
+    # 3. Add columns to catalog_columns
+    op.add_column("catalog_columns", sa.Column("ai_suggested_description", sa.Text(), nullable=True))
+    op.add_column("catalog_columns", sa.Column("description_source", sa.String(50), nullable=False, server_default="SOURCE_DB"))
+    op.add_column("catalog_columns", sa.Column("curated_by_id", UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True))
+    op.add_column("catalog_columns", sa.Column("curated_by_username", sa.String(100), nullable=True))
+    op.add_column("catalog_columns", sa.Column("curated_at", sa.DateTime(timezone=True), nullable=True))
+
+    # 4. Check constraint on permission_rules
+    op.create_check_constraint(
+        "ck_perm_rules_principal",
+        "permission_rules",
+        "(role_id IS NOT NULL AND user_id IS NULL AND group_id IS NULL) OR "
+        "(role_id IS NULL AND user_id IS NOT NULL AND group_id IS NULL) OR "
+        "(role_id IS NULL AND user_id IS NULL AND group_id IS NOT NULL)"
+    )
+
+
+def downgrade() -> None:
+    op.drop_constraint("ck_perm_rules_principal", "permission_rules", type_="check")
+
+    op.drop_column("catalog_columns", "curated_at")
+    op.drop_column("catalog_columns", "curated_by_username")
+    op.drop_column("catalog_columns", "curated_by_id")
+    op.drop_column("catalog_columns", "description_source")
+    op.drop_column("catalog_columns", "ai_suggested_description")
+
+    op.drop_column("catalog_tables", "curated_at")
+    op.drop_column("catalog_tables", "curated_by_username")
+    op.drop_column("catalog_tables", "curated_by_id")
+    op.drop_column("catalog_tables", "description_source")
+    op.drop_column("catalog_tables", "ai_suggested_description")
+
+=== FILE: D:\datacatalog\backend\alembic\versions\005_db_objects_indexes_routines.py ===
+"""Database objects indexes and routines catalog tables
+
+Revision ID: 005_db_objects_indexes_routines
+Revises: 004_phase2_sync_and_stats
+Create Date: 2026-11-22
+"""
+from typing import Sequence, Union
+from alembic import op
+import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+
+revision: str = '005_db_objects_indexes_routines'
+down_revision: Union[str, None] = '004_phase2_sync_and_stats'
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    op.create_table(
+        'catalog_indexes',
+        sa.Column('id', UUID(as_uuid=True), primary_key=True),
+        sa.Column('table_id', UUID(as_uuid=True), sa.ForeignKey('catalog_tables.id', ondelete='CASCADE'), nullable=False),
+        sa.Column('schema_id', UUID(as_uuid=True), sa.ForeignKey('schemas.id', ondelete='CASCADE'), nullable=False),
+        sa.Column('name', sa.String(255), nullable=False),
+        sa.Column('is_unique', sa.Boolean(), nullable=False, server_default=sa.text('false')),
+        sa.Column('is_primary', sa.Boolean(), nullable=False, server_default=sa.text('false')),
+        sa.Column('index_type', sa.String(50), nullable=False, server_default=sa.text("'BTREE'")),
+        sa.Column('columns_list', JSONB, nullable=False, server_default=sa.text("'[]'::jsonb")),
+        sa.Column('definition', sa.Text(), nullable=True),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('clock_timestamp()')),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('clock_timestamp()')),
+        sa.UniqueConstraint('table_id', 'name', name='uq_table_index_name'),
+    )
+    op.create_index('idx_catalog_indexes_schema', 'catalog_indexes', ['schema_id'])
+    op.create_index('idx_catalog_indexes_table', 'catalog_indexes', ['table_id'])
+
+    op.create_table(
+        'catalog_routines',
+        sa.Column('id', UUID(as_uuid=True), primary_key=True),
+        sa.Column('schema_id', UUID(as_uuid=True), sa.ForeignKey('schemas.id', ondelete='CASCADE'), nullable=False),
+        sa.Column('name', sa.String(255), nullable=False),
+        sa.Column('routine_type', sa.String(20), nullable=False, server_default=sa.text("'FUNCTION'")),
+        sa.Column('language', sa.String(50), nullable=False, server_default=sa.text("'sql'")),
+        sa.Column('arguments_signature', sa.Text(), nullable=True),
+        sa.Column('return_type', sa.String(255), nullable=True),
+        sa.Column('source_description', sa.Text(), nullable=True),
+        sa.Column('approved_description', sa.Text(), nullable=True),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('clock_timestamp()')),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('clock_timestamp()')),
+        sa.UniqueConstraint('schema_id', 'name', 'routine_type', name='uq_schema_routine_name_type'),
+    )
+    op.create_index('idx_catalog_routines_schema', 'catalog_routines', ['schema_id'])
+
+
+def downgrade() -> None:
+    op.drop_table('catalog_routines')
+    op.drop_table('catalog_indexes')
+
+=== FILE: D:\datacatalog\backend\alembic\versions\006_add_manage_db_users_permission.py ===
+"""Add MANAGE_DB_USERS to permission_action_enum
+
+Revision ID: 006_add_manage_db_users_permission
+Revises: 005_db_objects_indexes_routines
+Create Date: 2026-11-22
+"""
+from typing import Sequence, Union
+from alembic import op
+import sqlalchemy as sa
+
+revision: str = '006_add_manage_db_users_perm'
+down_revision: Union[str, None] = '005_db_objects_indexes_routines'
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    # ALTER TYPE ... ADD VALUE cannot run inside a multi-statement transaction block in PostgreSQL
+    op.execute("COMMIT")
+    op.execute("ALTER TYPE permission_action_enum ADD VALUE IF NOT EXISTS 'MANAGE_DB_USERS'")
+    op.execute("BEGIN")
+
+
+def downgrade() -> None:
+    # PostgreSQL ENUM values cannot be dropped with ALTER TYPE DROP VALUE
+    pass
+
+=== FILE: D:\datacatalog\backend\alembic\versions\006_perm_integrity_partitions.py ===
+"""Permission integrity constraints and audit logs monthly partitions 2026-2027
+
+Revision ID: 006_perm_integrity_partitions
+Revises: 005_admin_governance_upgrade
+Create Date: 2026-11-15
+"""
+from typing import Sequence, Union
+
+from alembic import op
+import sqlalchemy as sa
+
+revision: str = '006_perm_integrity_partitions'
+down_revision: Union[str, None] = '005_admin_governance_upgrade'
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+AUDIT_PARTITIONS = [
+    ("audit_logs_y2026m11", "2026-11-01 00:00:00+00", "2026-12-01 00:00:00+00"),
+    ("audit_logs_y2026m12", "2026-12-01 00:00:00+00", "2027-01-01 00:00:00+00"),
+    ("audit_logs_y2027m01", "2027-01-01 00:00:00+00", "2027-02-01 00:00:00+00"),
+    ("audit_logs_y2027m02", "2027-02-01 00:00:00+00", "2027-03-01 00:00:00+00"),
+    ("audit_logs_y2027m03", "2027-03-01 00:00:00+00", "2027-04-01 00:00:00+00"),
+    ("audit_logs_y2027m04", "2027-04-01 00:00:00+00", "2027-05-01 00:00:00+00"),
+    ("audit_logs_y2027m05", "2027-05-01 00:00:00+00", "2027-06-01 00:00:00+00"),
+    ("audit_logs_y2027m06", "2027-06-01 00:00:00+00", "2027-07-01 00:00:00+00"),
+    ("audit_logs_y2027m07", "2027-07-01 00:00:00+00", "2027-08-01 00:00:00+00"),
+    ("audit_logs_y2027m08", "2027-08-01 00:00:00+00", "2027-09-01 00:00:00+00"),
+    ("audit_logs_y2027m09", "2027-09-01 00:00:00+00", "2027-10-01 00:00:00+00"),
+    ("audit_logs_y2027m10", "2027-10-01 00:00:00+00", "2027-11-01 00:00:00+00"),
+    ("audit_logs_y2027m11", "2027-11-01 00:00:00+00", "2027-12-01 00:00:00+00"),
+    ("audit_logs_y2027m12", "2027-12-01 00:00:00+00", "2028-01-01 00:00:00+00"),
+]
+
+
+def upgrade() -> None:
+    # 1. CheckConstraint on permission_rules ensuring at least one principal is non-null
+    op.create_check_constraint(
+        "ck_perm_rules_has_principal",
+        "permission_rules",
+        "role_id IS NOT NULL OR user_id IS NOT NULL OR group_id IS NOT NULL"
+    )
+
+    # 2. Unique index preventing duplicate rules across (role_id, user_id, group_id, resource_type, resource_id, action)
+    op.execute("""
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_perm_rules_distinct ON permission_rules (
+        COALESCE(role_id, '00000000-0000-0000-0000-000000000000'),
+        COALESCE(user_id, '00000000-0000-0000-0000-000000000000'),
+        COALESCE(group_id, '00000000-0000-0000-0000-000000000000'),
+        resource_type,
+        COALESCE(resource_id, '00000000-0000-0000-0000-000000000000'),
+        action
+    );
+    """)
+
+    # 3. Pre-create monthly partitions for audit_logs covering the rest of 2026 and all of 2027
+    for table_name, start_date, end_date in AUDIT_PARTITIONS:
+        op.execute(f"""
+        CREATE TABLE IF NOT EXISTS {table_name} PARTITION OF audit_logs
+            FOR VALUES FROM ('{start_date}') TO ('{end_date}');
+        """)
+
+
+def downgrade() -> None:
+    # Drop partitions created in 2027m03 through 2027m12
+    for table_name, _, _ in AUDIT_PARTITIONS[4:]:
+        op.execute(f"DROP TABLE IF EXISTS {table_name} CASCADE;")
+
+    op.execute("DROP INDEX IF EXISTS uq_perm_rules_distinct;")
+    op.drop_constraint("ck_perm_rules_has_principal", "permission_rules", type_="check")
+
+=== FILE: D:\datacatalog\backend\alembic\versions\007_add_collation_fields.py ===
+"""Add collation fields to DatabaseConnection and CatalogColumn
+
+Revision ID: 007_add_collation_fields
+Revises: 006_add_manage_db_users_perm
+Create Date: 2026-11-22
+"""
+from typing import Sequence, Union
+from alembic import op
+import sqlalchemy as sa
+
+revision: str = '007_add_collation_fields'
+down_revision: Union[str, None] = '006_add_manage_db_users_perm'
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    op.add_column(
+        'database_connections',
+        sa.Column('collation', sa.String(length=128), nullable=True, quote=True)
+    )
+    op.add_column(
+        'catalog_columns',
+        sa.Column('collation', sa.String(length=128), nullable=True, quote=True)
+    )
+
+
+def downgrade() -> None:
+    op.execute('ALTER TABLE catalog_columns DROP COLUMN IF EXISTS "collation"')
+    op.execute('ALTER TABLE database_connections DROP COLUMN IF EXISTS "collation"')
+
+=== FILE: D:\datacatalog\backend\alembic\versions\008_sync_job_priority_and_cancel.py ===
+"""Add priority and CANCELLED status to sync_jobs
+
+Revision ID: 008_sync_job_priority_and_cancel
+Revises: 007_add_collation_fields
+Create Date: 2026-11-24
+"""
+from typing import Sequence, Union
+from alembic import op
+import sqlalchemy as sa
+
+revision: str = '008_sync_job_priority_and_cancel'
+down_revision: Union[str, None] = '007_add_collation_fields'
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    op.add_column(
+        'sync_jobs',
+        sa.Column('priority', sa.Integer(), nullable=False, server_default=sa.text('0'))
+    )
+
+
+def downgrade() -> None:
+    op.execute('ALTER TABLE sync_jobs DROP COLUMN IF EXISTS "priority"')
+
+=== FILE: D:\datacatalog\backend\alembic\versions\009_add_fk_target_columns.py ===
+"""Add referenced_table and referenced_column to catalog_columns
+
+Revision ID: 009_add_fk_target_columns
+Revises: 008_sync_job_priority_and_cancel
+Create Date: 2026-11-28
+"""
+from typing import Sequence, Union
+from alembic import op
+
+revision: str = '009_add_fk_target_columns'
+down_revision: Union[str, None] = '008_sync_job_priority_and_cancel'
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    op.execute('ALTER TABLE catalog_columns ADD COLUMN IF NOT EXISTS referenced_table VARCHAR(255)')
+    op.execute('ALTER TABLE catalog_columns ADD COLUMN IF NOT EXISTS referenced_column VARCHAR(255)')
+
+
+def downgrade() -> None:
+    op.execute('ALTER TABLE catalog_columns DROP COLUMN IF EXISTS referenced_column')
+    op.execute('ALTER TABLE catalog_columns DROP COLUMN IF EXISTS referenced_table')
+
+=== FILE: D:\datacatalog\backend\scripts\seed_demo_data.py ===
+#!/usr/bin/env python3
+"""
+Enterprise Data Catalog - Comprehensive Idempotent Demo Data Seeder
+
+Seeds a production-grade catalog database with:
+- System and business roles (SuperAdmin, DataSteward, DataAnalyst)
+- Enterprise users with secure Argon2id passwords
+- Multi-dialect encrypted connections (PostgreSQL, Snowflake, MySQL)
+- Hierarchical categories (Enterprise Core -> Customer Data, Financial & Payroll)
+- Dual-dimension RBAC rules (Database/Schema ALLOW + Table explicit DENY)
+- Rich catalog assets (Schemas, Tables, Columns with PII/Classification metadata)
+- Standardized taxonomy tags (PII, Financial, PCI-DSS, Gold-Tier, GDPR)
+- Historical table snapshots (v1, v2) and schema change logs
+- Partitioned immutable audit log events
+- Refreshed materialized views for executive analytics dashboards
+
+Idempotency:
+Safe to run repeatedly. Existing entities are detected by unique keys and updated or preserved.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import sys
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+# Ensure project root is in sys.path so 'backend.src' resolves seamlessly
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.src.core.database import async_session_factory
+from backend.src.models.audit import AuditLog
+from backend.src.models.catalog import (
+    CatalogColumn,
+    CatalogTable,
+    ClassificationLevel,
+    DatabaseSchema,
+    LifecycleStatus,
+    TableType,
+    Tag,
+    TagAssignment,
+)
+from backend.src.models.connections import DatabaseConnection, DatabaseEngine, SyncSchedule
+from backend.src.models.identity import Group, GroupRole, Role, User, UserGroup, UserRole, UserStatus
+from backend.src.models.rbac import (
+    Category,
+    CategoryAssignment,
+    EntityType,
+    PermissionAction,
+    PermissionEffect,
+    PermissionRule,
+    ResourceType,
+)
+from backend.src.models.versioning import (
+    SchemaChangeLog,
+    SchemaChangeType,
+    TableVersion,
+)
+from backend.src.services.auth.jwt_service import auth_service
+from backend.src.services.crypto.envelope import EnvelopeEncryptionService
+from backend.src.services.reporting.report_service import report_service
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+logger = logging.getLogger("seed_demo_data")
+
+
+async def seed_all_demo_data() -> None:
+    logger.info("Starting Enterprise Data Catalog demo data seeding...")
+    crypto = EnvelopeEncryptionService()
+
+    async with async_session_factory() as session:
+        # =====================================================================
+        # 1. ROLES
+        # =====================================================================
+        logger.info("Seeding roles...")
+        roles_config = [
+            {
+                "name": "SuperAdmin",
+                "description": "Unrestricted platform administrator with root access",
+                "is_system_role": True,
+            },
+            {
+                "name": "DataSteward",
+                "description": "Data governance custodian authorized to curate metadata and classifications",
+                "is_system_role": False,
+            },
+            {
+                "name": "DataAnalyst",
+                "description": "Read-only data consumer authorized to explore certified datasets",
+                "is_system_role": False,
+            },
+        ]
+        role_map: dict[str, Role] = {}
+        for r_spec in roles_config:
+            stmt = select(Role).where(Role.name == r_spec["name"])
+            existing_role = (await session.execute(stmt)).scalar_one_or_none()
+            if existing_role:
+                existing_role.description = r_spec["description"]
+                role_map[r_spec["name"]] = existing_role
+            else:
+                new_role = Role(
+                    id=uuid.uuid4(),
+                    name=r_spec["name"],
+                    description=r_spec["description"],
+                    is_system_role=r_spec["is_system_role"],
+                )
+                session.add(new_role)
+                role_map[r_spec["name"]] = new_role
+        await session.flush()
+
+        # =====================================================================
+        # 2. USERS
+        # =====================================================================
+        logger.info("Seeding users...")
+        users_config = [
+            {
+                "username": "admin",
+                "email": "admin@company.internal",
+                "full_name": "ظ…ط¯غŒط± ط§ط±ط´ط¯ ط³ط§ظ…ط§ظ†ظ‡ (Chief Administrator)",
+                "password": "Admin#2026",
+                "phone": "09121000001",
+                "is_superadmin": True,
+                "role_names": ["SuperAdmin"],
+            },
+            {
+                "username": "steward",
+                "email": "steward@company.internal",
+                "full_name": "ط±ط§ظ‡ط¨ط± ظˆ ظ…طھظˆظ„غŒ ط¯ط§ط¯ظ‡ (Senior Data Steward)",
+                "password": "Steward#2026",
+                "phone": "09121000002",
+                "is_superadmin": False,
+                "role_names": ["DataSteward"],
+            },
+            {
+                "username": "analyst",
+                "email": "analyst@company.internal",
+                "full_name": "طھط­ظ„غŒظ„â€Œع¯ط± ط¯ط§ط¯ظ‡ ظˆ ظ‡ظˆط´ طھط¬ط§ط±غŒ (BI Analyst)",
+                "password": "Analyst#2026",
+                "phone": "09121000003",
+                "is_superadmin": False,
+                "role_names": ["DataAnalyst"],
+            },
+            {
+                "username": "developer",
+                "email": "developer@company.internal",
+                "full_name": "ظ…ظ‡ظ†ط¯ط³ ط§ط±ط´ط¯ ط²غŒط±ط³ط§ط®طھ ظˆ ط¯ط§ط¯ظ‡ (DataOps & Pipelines)",
+                "password": "Developer#2026",
+                "phone": "09121000004",
+                "is_superadmin": False,
+                "role_names": ["DataSteward"],
+            },
+            {
+                "username": "viewer",
+                "email": "viewer@company.internal",
+                "full_name": "طھط­ظ„غŒظ„â€Œع¯ط± ظ…ظ‡ظ…ط§ظ† (Guest Analyst)",
+                "password": "Viewer#2026",
+                "phone": "09121000005",
+                "is_superadmin": False,
+                "role_names": ["DataAnalyst"],
+            },
+        ]
+        user_map: dict[str, User] = {}
+        for u_spec in users_config:
+            stmt = select(User).where(User.username == u_spec["username"])
+            existing_user = (await session.execute(stmt)).scalar_one_or_none()
+            if existing_user:
+                existing_user.full_name = u_spec["full_name"]
+                existing_user.email = u_spec["email"]
+                existing_user.phone = u_spec["phone"]
+                existing_user.is_superadmin = u_spec["is_superadmin"]
+                existing_user.hashed_password = auth_service.hash_password(u_spec["password"])
+                user_map[u_spec["username"]] = existing_user
+            else:
+                new_user = User(
+                    id=uuid.uuid4(),
+                    username=u_spec["username"],
+                    email=u_spec["email"],
+                    full_name=u_spec["full_name"],
+                    phone=u_spec["phone"],
+                    hashed_password=auth_service.hash_password(u_spec["password"]),
+                    status=UserStatus.ACTIVE,
+                    is_superadmin=u_spec["is_superadmin"],
+                )
+                session.add(new_user)
+                user_map[u_spec["username"]] = new_user
+        await session.flush()
+
+        # Assign user roles idempotently
+        for u_spec in users_config:
+            u_obj = user_map[u_spec["username"]]
+            for r_name in u_spec["role_names"]:
+                r_obj = role_map[r_name]
+                ur_stmt = select(UserRole).where(
+                    UserRole.user_id == u_obj.id, UserRole.role_id == r_obj.id
+                )
+                existing_ur = (await session.execute(ur_stmt)).scalar_one_or_none()
+                if not existing_ur:
+                    session.add(UserRole(user_id=u_obj.id, role_id=r_obj.id))
+        await session.flush()
+
+        # =====================================================================
+        # 2.5. GROUPS & GROUP MEMBERSHIPS
+        # =====================================================================
+        logger.info("Seeding enterprise groups...")
+        groups_config = [
+            {
+                "name": "طھغŒظ… ظ…ظ‡ظ†ط¯ط³غŒ ط¯ط§ط¯ظ‡ (Data Engineering)",
+                "description": "طھغŒظ… ظ…ط³ط¦ظˆظ„ ط®ط·ظˆط· ط¯ط§ط¯ظ‡طŒ ظ¾ط§غŒظ¾â€Œظ„ط§غŒظ†â€Œظ‡ط§غŒ ط¨ظ„ط¹ ظˆ ظ…ط¹ظ…ط§ط±غŒ ط°ط®غŒط±ظ‡â€Œط³ط§ط²غŒ ط¯ط§ط¯ظ‡â€Œظ‡ط§غŒ ط³ط§ط²ظ…ط§ظ†غŒ",
+                "roles": ["DataSteward"],
+                "members": ["steward", "developer"],
+            },
+            {
+                "name": "طھغŒظ… ظ‡ظˆط´ طھط¬ط§ط±غŒ ظˆ طھط­ظ„غŒظ„ (BI & Analytics)",
+                "description": "طھغŒظ… طھط­ظ„غŒظ„â€Œع¯ط±ط§ظ†طŒ ط¯ط§ظ†ط´ظ…ظ†ط¯ط§ظ† ط¯ط§ط¯ظ‡ ظˆ طھظˆط³ط¹ظ‡â€Œط¯ظ‡ظ†ط¯ع¯ط§ظ† ط¯ط§ط´ط¨ظˆط±ط¯ظ‡ط§غŒ ظ…ط¯غŒط±غŒطھغŒ",
+                "roles": ["DataAnalyst"],
+                "members": ["analyst", "viewer"],
+            },
+            {
+                "name": "ط±ط§ظ‡ط¨ط±غŒ ظˆ ط­ط§ع©ظ…غŒطھ ط¯ط§ط¯ظ‡ (Governance & Security)",
+                "description": "ع©ظ…غŒطھظ‡ ط§ط±ط´ط¯ ط§ظ…ظ†غŒطھ ط§ط·ظ„ط§ط¹ط§طھطŒ طھط¯ظˆغŒظ† ط§ط³طھط§ظ†ط¯ط§ط±ط¯ظ‡ط§ ظˆ ط·ط¨ظ‚ظ‡â€Œط¨ظ†ط¯غŒ ظ…ط­ط±ظ…ط§ظ†ع¯غŒ ط¯ط§ط¯ظ‡â€Œظ‡ط§",
+                "roles": ["DataSteward"],
+                "members": ["steward", "admin"],
+            },
+        ]
+        group_map: dict[str, Group] = {}
+        for g_spec in groups_config:
+            stmt = select(Group).where(Group.name == g_spec["name"])
+            existing_grp = (await session.execute(stmt)).scalar_one_or_none()
+            if existing_grp:
+                existing_grp.description = g_spec["description"]
+                group_map[g_spec["name"]] = existing_grp
+            else:
+                new_grp = Group(
+                    id=uuid.uuid4(),
+                    name=g_spec["name"],
+                    description=g_spec["description"],
+                    is_active=True,
+                )
+                session.add(new_grp)
+                group_map[g_spec["name"]] = new_grp
+        await session.flush()
+
+        # Group roles and members
+        for g_spec in groups_config:
+            g_obj = group_map[g_spec["name"]]
+            for r_name in g_spec["roles"]:
+                r_obj = role_map[r_name]
+                gr_stmt = select(GroupRole).where(GroupRole.group_id == g_obj.id, GroupRole.role_id == r_obj.id)
+                if not (await session.execute(gr_stmt)).scalar_one_or_none():
+                    session.add(GroupRole(group_id=g_obj.id, role_id=r_obj.id, assigned_by=user_map["admin"].id))
+
+            for m_username in g_spec["members"]:
+                m_user = user_map[m_username]
+                ug_stmt = select(UserGroup).where(UserGroup.group_id == g_obj.id, UserGroup.user_id == m_user.id)
+                if not (await session.execute(ug_stmt)).scalar_one_or_none():
+                    session.add(UserGroup(group_id=g_obj.id, user_id=m_user.id, assigned_by=user_map["admin"].id))
+        await session.flush()
+
+        # =====================================================================
+        # 3. DATABASE CONNECTIONS (ENVELOPE ENCRYPTED)
+        # =====================================================================
+        logger.info("Seeding encrypted database connections...")
+        connections_config = [
+            {
+                "name": "Analytics Data Warehouse",
+                "engine_type": DatabaseEngine.POSTGRESQL,
+                "host": "dw-postgres.internal.cloud",
+                "port": 5432,
+                "database_name": "dw_analytics",
+                "default_schema": "analytics_public",
+                "owner": "admin",
+                "credentials": {
+                    "username": "dw_admin",
+                    "password": "DW_Prod_SecurePassword!#99",
+                },
+                "cron": "0 2 * * *",
+            },
+            {
+                "name": "Customer 360 Lakehouse",
+                "engine_type": DatabaseEngine.POSTGRESQL,
+                "host": "lake-postgres.internal.cloud",
+                "port": 5432,
+                "database_name": "customer360_lake",
+                "default_schema": "crm_profiles",
+                "owner": "steward",
+                "credentials": {
+                    "username": "lake_reader",
+                    "password": "Lake_Reader_SecretPass!#88",
+                },
+                "cron": "0 4 * * *",
+            },
+            {
+                "name": "Core Banking Ledger",
+                "engine_type": DatabaseEngine.POSTGRESQL,
+                "host": "banking-db.internal.cloud",
+                "port": 5432,
+                "database_name": "banking_ledger",
+                "default_schema": "core_accounts",
+                "owner": "steward",
+                "credentials": {
+                    "username": "ledger_auditor",
+                    "password": "Audit_Vault_SecretPass!#77",
+                },
+                "cron": "0 1 * * *",
+            },
+        ]
+        connection_map: dict[str, DatabaseConnection] = {}
+        for c_spec in connections_config:
+            c_stmt = select(DatabaseConnection).where(DatabaseConnection.name == c_spec["name"])
+            existing_conn = (await session.execute(c_stmt)).scalar_one_or_none()
+            enc_dek, enc_creds = crypto.encrypt_credentials(c_spec["credentials"])
+
+            if existing_conn:
+                existing_conn.host = c_spec["host"]
+                existing_conn.port = c_spec["port"]
+                existing_conn.database_name = c_spec["database_name"]
+                existing_conn.default_schema = c_spec["default_schema"]
+                existing_conn.owner = c_spec["owner"]
+                existing_conn.encrypted_dek = enc_dek
+                existing_conn.encrypted_credentials = enc_creds
+                connection_map[c_spec["name"]] = existing_conn
+            else:
+                new_conn = DatabaseConnection(
+                    id=uuid.uuid4(),
+                    name=c_spec["name"],
+                    engine_type=c_spec["engine_type"],
+                    host=c_spec["host"],
+                    port=c_spec["port"],
+                    database_name=c_spec["database_name"],
+                    default_schema=c_spec["default_schema"],
+                    owner=c_spec["owner"],
+                    encrypted_dek=enc_dek,
+                    encrypted_credentials=enc_creds,
+                    is_active=True,
+                )
+                session.add(new_conn)
+                connection_map[c_spec["name"]] = new_conn
+        await session.flush()
+
+        # Seed Sync Schedules for connections
+        for c_spec in connections_config:
+            conn_obj = connection_map[c_spec["name"]]
+            sched_stmt = select(SyncSchedule).where(SyncSchedule.connection_id == conn_obj.id)
+            existing_sched = (await session.execute(sched_stmt)).scalar_one_or_none()
+            if existing_sched:
+                existing_sched.cron_expression = c_spec["cron"]
+            else:
+                session.add(
+                    SyncSchedule(
+                        id=uuid.uuid4(),
+                        connection_id=conn_obj.id,
+                        cron_expression=c_spec["cron"],
+                        is_enabled=True,
+                    )
+                )
+        await session.flush()
+
+        # =====================================================================
+        # 4. TAXONOMY TAGS
+        # =====================================================================
+        logger.info("Seeding taxonomy tags...")
+        tags_config = [
+            {"name": "PII", "color": "#ef4444", "description": "Personally Identifiable Information"},
+            {"name": "PCI-DSS", "color": "#dc2626", "description": "Payment Card Industry Regulated"},
+            {"name": "Financial", "color": "#f59e0b", "description": "Material Financial Information"},
+            {"name": "Gold-Tier", "color": "#eab308", "description": "Certified Enterprise Master Data Asset"},
+            {"name": "GDPR-Article-9", "color": "#b91c1c", "description": "Special Category Personal Data"},
+            {"name": "Core-Entity", "color": "#3b82f6", "description": "Fundamental Domain Model Entity"},
+        ]
+        tag_map: dict[str, Tag] = {}
+        for t_spec in tags_config:
+            t_stmt = select(Tag).where(Tag.name == t_spec["name"])
+            existing_tag = (await session.execute(t_stmt)).scalar_one_or_none()
+            if existing_tag:
+                existing_tag.color = t_spec["color"]
+                existing_tag.description = t_spec["description"]
+                tag_map[t_spec["name"]] = existing_tag
+            else:
+                new_tag = Tag(
+                    id=uuid.uuid4(),
+                    name=t_spec["name"],
+                    color=t_spec["color"],
+                    description=t_spec["description"],
+                )
+                session.add(new_tag)
+                tag_map[t_spec["name"]] = new_tag
+        await session.flush()
+
+        # =====================================================================
+        # 5. CATEGORIES & HIERARCHY
+        # =====================================================================
+        logger.info("Seeding category hierarchy...")
+        cat_stmt = select(Category).where(Category.name == "Enterprise Core")
+        root_cat = (await session.execute(cat_stmt)).scalar_one_or_none()
+        if not root_cat:
+            root_cat = Category(
+                id=uuid.uuid4(),
+                name="Enterprise Core",
+                description="Governed mission-critical enterprise data domains",
+                parent_id=None,
+                status="ACTIVE",
+            )
+            session.add(root_cat)
+            await session.flush()
+
+        # Child categories
+        child_cats = [
+            {"name": "Customer Data", "description": "Customer identities, contacts, and consent"},
+            {"name": "Financial & Payroll", "description": "General ledger, payroll, and executive compensation"},
+        ]
+        cat_map: dict[str, Category] = {"Enterprise Core": root_cat}
+        for c_spec in child_cats:
+            stmt = select(Category).where(Category.name == c_spec["name"])
+            existing_child = (await session.execute(stmt)).scalar_one_or_none()
+            if existing_child:
+                cat_map[c_spec["name"]] = existing_child
+            else:
+                new_child = Category(
+                    id=uuid.uuid4(),
+                    name=c_spec["name"],
+                    description=c_spec["description"],
+                    parent_id=root_cat.id,
+                    status="ACTIVE",
+                )
+                session.add(new_child)
+                cat_map[c_spec["name"]] = new_child
+        await session.flush()
+
+        # =====================================================================
+        # 6. SCHEMAS, TABLES, AND COLUMNS
+        # =====================================================================
+        logger.info("Seeding schemas, tables, and columns...")
+        schemas_config = [
+            # DW Schemas
+            {
+                "connection": "Analytics Data Warehouse",
+                "name": "analytics_public",
+                "description": "Standard dimensional analytics schema",
+                "tables": [
+                    {
+                        "name": "dim_customers",
+                        "type": TableType.TABLE,
+                        "source_desc": "ط´ظ†ط§ط³ظ†ط§ظ…ظ‡ ط§ط·ظ„ط§ط¹ط§طھ ظ…ط´طھط±غŒط§ظ† ظ‡ظ…ع¯ط§ظ… ط´ط¯ظ‡ ط§ط² ط³ط§ظ…ط§ظ†ظ‡ CRM / Customer profile dimension from CRM sync",
+                        "approved_desc": "ط¨ط¹ط¯ ط¬ط§ظ…ط¹ ظˆ ظ¾ط§ظ„ط§غŒط´ ط´ط¯ظ‡ ظ…ط´طھط±غŒط§ظ† ط³ط§ط²ظ…ط§ظ†غŒ ط¨ط§ ط´ظ†ط§ط³ظ‡â€Œظ‡ط§غŒ غŒع©طھط§ ظˆ ط§ط¹طھط¨ط§ط±ط³ظ†ط¬غŒ ط´ط¯ظ‡ / Master enterprise customer dimension with deduplicated identifiers",
+                        "owner": "analytics_steward",
+                        "row_count": 850000,
+                        "size_bytes": 128000000,
+                        "tags": ["Gold-Tier", "Core-Entity"],
+                        "category": "Customer Data",
+                        "columns": [
+                            {"name": "customer_id", "pos": 1, "type": "BIGINT", "raw_type": "bigint", "pk": True, "fk": False, "null": False, "class": ClassificationLevel.INTERNAL, "s_desc": "ع©ظ„غŒط¯ ط§طµظ„غŒ ط¬ط§غŒع¯ط²غŒظ† / Surrogate primary key", "a_desc": "ط´ظ†ط§ط³ظ‡ غŒع©طھط§غŒ ظ…ط´طھط±غŒ ط¯ط± ط§ظ†ط¨ط§ط± ط¯ط§ط¯ظ‡ / Primary integer identifier", "tags": []},
+                            {"name": "email", "pos": 2, "type": "VARCHAR(255)", "raw_type": "varchar(255)", "pk": False, "fk": False, "null": False, "class": ClassificationLevel.CONFIDENTIAL, "s_desc": "ط§غŒظ…غŒظ„ ط§طµظ„غŒ ظ…ط´طھط±غŒ / Customer primary email", "a_desc": "ظ¾ط³طھ ط§ظ„ع©طھط±ظˆظ†غŒع©غŒ طھط§غŒغŒط¯ ط´ط¯ظ‡ ظ…ط´طھط±غŒ / Verified contact email address", "tags": ["PII"]},
+                            {"name": "full_name", "pos": 3, "type": "VARCHAR(255)", "raw_type": "varchar(255)", "pk": False, "fk": False, "null": False, "class": ClassificationLevel.CONFIDENTIAL, "s_desc": "ظ†ط§ظ… ظ†ظ…ط§غŒط´غŒ ظ…ط´طھط±غŒ / Customer display name", "a_desc": "ظ†ط§ظ… ظˆ ظ†ط§ظ… ط®ط§ظ†ظˆط§ط¯ع¯غŒ ط±ط³ظ…غŒ ظ…ط´طھط±غŒ / Legal full name", "tags": ["PII"]},
+                            {"name": "created_at", "pos": 4, "type": "TIMESTAMPTZ", "raw_type": "timestamptz", "pk": False, "fk": False, "null": False, "class": ClassificationLevel.INTERNAL, "s_desc": None, "a_desc": "ط²ظ…ط§ظ† ط«ط¨طھ ظ†ط§ظ… ظ…ط´طھط±غŒ ط¨ظ‡ ظˆظ‚طھ ع¯ط±غŒظ†ظˆغŒع† / UTC timestamp of user registration", "tags": []},
+                            {"name": "is_active", "pos": 5, "type": "BOOLEAN", "raw_type": "boolean", "pk": False, "fk": False, "null": False, "class": ClassificationLevel.PUBLIC, "s_desc": "ظ†ط´ط§ظ†ع¯ط± ظˆط¶ط¹غŒطھ ظپط¹ط§ظ„ / Account active flag", "a_desc": "ظˆط¶ط¹غŒطھ ظپط¹ط§ظ„ ط¨ظˆط¯ظ† ط¹ط¶ظˆغŒطھ ظ…ط´طھط±غŒ / Active membership status", "tags": []},
+                        ],
+                    },
+                    {
+                        "name": "fact_daily_orders",
+                        "type": TableType.TABLE,
+                        "source_desc": None,
+                        "approved_desc": "طھط±ط§ع©ظ†ط´â€Œظ‡ط§غŒ طھط§غŒغŒط¯ ط´ط¯ظ‡ ظˆ ظ…ط؛ط§غŒط±طھâ€Œع¯غŒط±غŒ ط´ط¯ظ‡ ظ…ط§ظ„غŒ ط¨ط§ ط¯ط±ع¯ط§ظ‡â€Œظ‡ط§غŒ ظ¾ط±ط¯ط§ط®طھ / Certified enterprise order transactions reconciled against Stripe and Adyen",
+                        "owner": "finance_team",
+                        "row_count": 4200000,
+                        "size_bytes": 940000000,
+                        "tags": ["Gold-Tier", "Financial"],
+                        "category": "Enterprise Core",
+                        "columns": [
+                            {"name": "order_id", "pos": 1, "type": "BIGINT", "raw_type": "bigint", "pk": True, "fk": False, "null": False, "class": ClassificationLevel.INTERNAL, "s_desc": "ط´ظ†ط§ط³ظ‡ ط³ظپط§ط±ط´ / Order unique identifier", "a_desc": "ط´ظ†ط§ط³ظ‡ غŒع©طھط§غŒ ط¬ظ‡ط§ظ†غŒ ط³ظپط§ط±ط´ / Global order ID", "tags": []},
+                            {"name": "customer_id", "pos": 2, "type": "BIGINT", "raw_type": "bigint", "pk": False, "fk": True, "null": False, "class": ClassificationLevel.INTERNAL, "s_desc": "ع©ظ„غŒط¯ ط®ط§ط±ط¬غŒ ط¨ظ‡ ظ…ط´طھط±غŒط§ظ† / Foreign key to dim_customers", "a_desc": "ط´ظ†ط§ط³ظ‡ ظ…ط´طھط±غŒ ط®ط±غŒط¯ط§ط± / Purchasing customer ID", "tags": []},
+                            {"name": "order_total_cents", "pos": 3, "type": "NUMERIC(14,2)", "raw_type": "numeric(14,2)", "pk": False, "fk": False, "null": False, "class": ClassificationLevel.INTERNAL, "s_desc": "ظ…ط¨ظ„ط؛ ظ†ط§ط®ط§ظ„طµ ط¨ظ‡ ط³ظ†طھ / Gross order amount in cents", "a_desc": "ظ…ط¬ظ…ظˆط¹ ظ…ط§ظ„غŒ ط¨ظ‡ ط³ظ†طھ ط¯ظ„ط§ط± / Gross monetary total in USD cents", "tags": ["Financial"]},
+                            {"name": "order_date", "pos": 4, "type": "DATE", "raw_type": "date", "pk": False, "fk": False, "null": False, "class": ClassificationLevel.INTERNAL, "s_desc": "طھط§ط±غŒط® طھظ‚ظˆغŒظ…غŒ طھط±ط§ع©ظ†ط´ / Transaction calendar date", "a_desc": "طھط§ط±غŒط® ع¯ط²ط§ط±ط´â€Œع¯غŒط±غŒ طھط±ط§ع©ظ†ط´ / Reporting transaction date", "tags": []},
+                        ],
+                    },
+                ],
+            },
+            {
+                "connection": "Analytics Data Warehouse",
+                "name": "finance_restricted",
+                "description": "High-security financial assets and executive compensation",
+                "tables": [
+                    {
+                        "name": "salary_records",
+                        "type": TableType.TABLE,
+                        "source_desc": "ط¯ط§ط¯ظ‡â€Œظ‡ط§غŒ ط­ظ‚ظˆظ‚ ظˆ ط¯ط³طھظ…ط²ط¯ ظ¾ط±ط³ظ†ظ„ / Workday payroll sync",
+                        "approved_desc": "ط³ظˆط§ط¨ظ‚ ظ…ط­ط±ظ…ط§ظ†ظ‡ ط­ظ‚ظˆظ‚ ظˆ ظ…ط²ط§غŒط§غŒ ظ…ط¯غŒط±ط§ظ† ظˆ ظ¾ط±ط³ظ†ظ„ ظ…ط´ظ…ظˆظ„ ظ‚ظˆط§ظ†غŒظ† ط­ط§ع©ظ…غŒطھغŒ / Confidential executive and employee payroll compensation records",
+                        "owner": "hr_executive",
+                        "row_count": 4500,
+                        "size_bytes": 2400000,
+                        "tags": ["PII", "Financial", "GDPR-Article-9"],
+                        "category": "Financial & Payroll",
+                        "columns": [
+                            {"name": "employee_id", "pos": 1, "type": "BIGINT", "raw_type": "bigint", "pk": True, "fk": False, "null": False, "class": ClassificationLevel.CONFIDENTIAL, "s_desc": "ع©ط¯ ط´ظ†ط§ط³ط§غŒغŒ ظ¾ط±ط³ظ†ظ„غŒ / Employee badge identifier", "a_desc": "ط´ظ†ط§ط³ظ‡ غŒع©طھط§غŒ ع©ط§ط±ظ…ظ†ط¯ ط³ط§ط²ظ…ط§ظ†غŒ / Unique corporate employee identifier", "tags": []},
+                            {"name": "base_salary_cents", "pos": 2, "type": "NUMERIC(14,2)", "raw_type": "numeric(14,2)", "pk": False, "fk": False, "null": False, "class": ClassificationLevel.CONFIDENTIAL, "s_desc": "ط­ظ‚ظˆظ‚ ظ¾ط§غŒظ‡ ط³ط§ظ„ط§ظ†ظ‡ ط¨ظ‡ ط³ظ†طھ / Annual base compensation in cents", "a_desc": "ط­ظ‚ظˆظ‚ ظ¾ط§غŒظ‡ ظ…طµظˆط¨ ط³ط§ظ„غŒط§ظ†ظ‡ / Annualized base salary", "tags": ["Financial"]},
+                            {"name": "bonus_target_cents", "pos": 3, "type": "NUMERIC(14,2)", "raw_type": "numeric(14,2)", "pk": False, "fk": False, "null": True, "class": ClassificationLevel.CONFIDENTIAL, "s_desc": "طھط§ط±ع¯طھ ظ¾ط§ط¯ط§ط´ / Discretionary incentive target", "a_desc": "ظ¾ط§ط¯ط§ط´ ظ‡ط¯ظپ ط³ط§ظ„ط§ظ†ظ‡ ظ…طµظˆط¨ / Target annual bonus", "tags": ["Financial"]},
+                            {"name": "currency", "pos": 4, "type": "VARCHAR(3)", "raw_type": "varchar(3)", "pk": False, "fk": False, "null": False, "class": ClassificationLevel.INTERNAL, "s_desc": "ع©ط¯ ط§ط³طھط§ظ†ط¯ط§ط±ط¯ ط§ط±ط² / ISO currency symbol", "a_desc": "ع©ط¯ غ³ ط­ط±ظپغŒ ط§ط³طھط§ظ†ط¯ط§ط±ط¯ ط§ط±ط² ISO 4217 / ISO 4217 3-letter currency code", "tags": []},
+                        ],
+                    }
+                ],
+            },
+            # Core Banking Schemas
+            {
+                "connection": "Core Banking Ledger",
+                "name": "core_accounts",
+                "description": "Real-time ledger accounts and wire transactions",
+                "tables": [
+                    {
+                        "name": "wire_transactions",
+                        "type": TableType.TABLE,
+                        "source_desc": "طھط±ط§ع©ظ†ط´â€Œظ‡ط§غŒ طھط³ظˆغŒظ‡ ط¨غŒظ† ط¨ط§ظ†ع©غŒ ط³ط§طھظ†ط§ ظˆ ظ¾ط§غŒط§ / SWIFT and Fedwire clearing transactions",
+                        "approved_desc": "طھط±ط§ع©ظ†ط´â€Œظ‡ط§غŒ ظ‚ط·ط¹غŒ ظˆ طھط؛غŒغŒط±ظ†ط§ظ¾ط°غŒط± ط¯ظپطھط±ع©ظ„ ط¨ط§ظ†ع©غŒ ظ…ط´ظ…ظˆظ„ ظ…ظ…غŒط²غŒ / Immutable bank ledger wire movements subject to federal audit",
+                        "owner": "compliance_lead",
+                        "row_count": 1200000,
+                        "size_bytes": 450000000,
+                        "tags": ["PCI-DSS", "Financial", "Gold-Tier"],
+                        "category": "Financial & Payroll",
+                        "columns": [
+                            {"name": "wire_id", "pos": 1, "type": "UUID", "raw_type": "uuid", "pk": True, "fk": False, "null": False, "class": ClassificationLevel.CONFIDENTIAL, "s_desc": "ع©ط¯ ط±ظ‡ع¯غŒط±غŒ ط­ظˆط§ظ„ظ‡ ط¨ط§ظ†ع©غŒ / SWIFT wire reference ID", "a_desc": "ع©ط¯ ظ…ط±ط¬ط¹ ظ¾غŒط§ظ… ط­ظˆط§ظ„ظ‡ ط¨ط§ظ†ع©غŒ / SWIFT message reference", "tags": []},
+                            {"name": "originating_account", "pos": 2, "type": "VARCHAR(34)", "raw_type": "varchar(34)", "pk": False, "fk": False, "null": False, "class": ClassificationLevel.CONFIDENTIAL, "s_desc": "ط´ظ…ط§ط±ظ‡ ط­ط³ط§ط¨ غŒط§ ط´ط¨ط§ ظ…ط¨ط¯ط§ / Originating IBAN/account", "a_desc": "ط´ظ…ط§ط±ظ‡ ط´ط¨ط§غŒ ظپط±ط³طھظ†ط¯ظ‡ / Sender IBAN number", "tags": ["PCI-DSS"]},
+                            {"name": "amount", "pos": 3, "type": "NUMERIC(18,2)", "raw_type": "numeric(18,2)", "pk": False, "fk": False, "null": False, "class": ClassificationLevel.CONFIDENTIAL, "s_desc": "ظ…ط¨ظ„ط؛ طھط±ط§ع©ظ†ط´ ط­ظˆط§ظ„ظ‡ / Transfer amount in transaction currency", "a_desc": "ظ…ط¨ظ„ط؛ ط§ط³ظ…غŒ ط§ظ†طھظ‚ط§ظ„ ط¨ط§ظ†ع©غŒ / Notional wire transaction amount", "tags": ["Financial"]},
+                        ],
+                    }
+                ],
+            },
+        ]
+
+        table_map: dict[str, CatalogTable] = {}
+
+        for s_spec in schemas_config:
+            conn_obj = connection_map[s_spec["connection"]]
+            # Upsert schema
+            s_stmt = select(DatabaseSchema).where(
+                DatabaseSchema.connection_id == conn_obj.id,
+                DatabaseSchema.name == s_spec["name"],
+            )
+            existing_schema = (await session.execute(s_stmt)).scalar_one_or_none()
+            if existing_schema:
+                existing_schema.description = s_spec["description"]
+                schema_obj = existing_schema
+            else:
+                schema_obj = DatabaseSchema(
+                    id=uuid.uuid4(),
+                    connection_id=conn_obj.id,
+                    name=s_spec["name"],
+                    description=s_spec["description"],
+                    status=LifecycleStatus.ACTIVE,
+                )
+                session.add(schema_obj)
+            await session.flush()
+
+            for t_spec in s_spec["tables"]:
+                # Upsert table
+                t_stmt = select(CatalogTable).where(
+                    CatalogTable.schema_id == schema_obj.id,
+                    CatalogTable.name == t_spec["name"],
+                )
+                existing_table = (await session.execute(t_stmt)).scalar_one_or_none()
+                if existing_table:
+                    existing_table.source_description = t_spec["source_desc"]
+                    existing_table.approved_description = t_spec["approved_desc"]
+                    existing_table.owner = t_spec["owner"]
+                    existing_table.row_count_estimate = t_spec["row_count"]
+                    existing_table.size_bytes = t_spec["size_bytes"]
+                    table_obj = existing_table
+                else:
+                    table_obj = CatalogTable(
+                        id=uuid.uuid4(),
+                        schema_id=schema_obj.id,
+                        name=t_spec["name"],
+                        table_type=t_spec["type"],
+                        source_description=t_spec["source_desc"],
+                        approved_description=t_spec["approved_desc"],
+                        owner=t_spec["owner"],
+                        row_count_estimate=t_spec["row_count"],
+                        size_bytes=t_spec["size_bytes"],
+                        status=LifecycleStatus.ACTIVE,
+                    )
+                    session.add(table_obj)
+                await session.flush()
+                table_map[t_spec["name"]] = table_obj
+
+                # Assign table category
+                if t_spec.get("category") and t_spec["category"] in cat_map:
+                    cat_obj = cat_map[t_spec["category"]]
+                    ca_stmt = select(CategoryAssignment).where(
+                        CategoryAssignment.category_id == cat_obj.id,
+                        CategoryAssignment.entity_type == EntityType.TABLE,
+                        CategoryAssignment.entity_id == table_obj.id,
+                    )
+                    existing_ca = (await session.execute(ca_stmt)).scalar_one_or_none()
+                    if not existing_ca:
+                        session.add(
+                            CategoryAssignment(
+                                id=uuid.uuid4(),
+                                category_id=cat_obj.id,
+                                entity_type=EntityType.TABLE,
+                                entity_id=table_obj.id,
+                            )
+                        )
+
+                # Assign table tags
+                for tag_name in t_spec.get("tags", []):
+                    if tag_name in tag_map:
+                        t_tag = tag_map[tag_name]
+                        ta_stmt = select(TagAssignment).where(
+                            TagAssignment.tag_id == t_tag.id,
+                            TagAssignment.entity_type == EntityType.TABLE,
+                            TagAssignment.entity_id == table_obj.id,
+                        )
+                        existing_ta = (await session.execute(ta_stmt)).scalar_one_or_none()
+                        if not existing_ta:
+                            session.add(
+                                TagAssignment(
+                                    id=uuid.uuid4(),
+                                    tag_id=t_tag.id,
+                                    entity_type=EntityType.TABLE,
+                                    entity_id=table_obj.id,
+                                )
+                            )
+
+                # Upsert columns
+                for col_spec in t_spec["columns"]:
+                    col_stmt = select(CatalogColumn).where(
+                        CatalogColumn.table_id == table_obj.id,
+                        CatalogColumn.name == col_spec["name"],
+                    )
+                    existing_col = (await session.execute(col_stmt)).scalar_one_or_none()
+                    if existing_col:
+                        existing_col.ordinal_position = col_spec["pos"]
+                        existing_col.data_type = col_spec["type"]
+                        existing_col.raw_data_type = col_spec["raw_type"]
+                        existing_col.is_primary_key = col_spec["pk"]
+                        existing_col.is_foreign_key = col_spec["fk"]
+                        existing_col.is_nullable = col_spec["null"]
+                        existing_col.classification_level = col_spec["class"]
+                        existing_col.source_description = col_spec["s_desc"]
+                        existing_col.approved_description = col_spec["a_desc"]
+                        col_obj = existing_col
+                    else:
+                        col_obj = CatalogColumn(
+                            id=uuid.uuid4(),
+                            table_id=table_obj.id,
+                            name=col_spec["name"],
+                            ordinal_position=col_spec["pos"],
+                            data_type=col_spec["type"],
+                            raw_data_type=col_spec["raw_type"],
+                            is_primary_key=col_spec["pk"],
+                            is_foreign_key=col_spec["fk"],
+                            is_nullable=col_spec["null"],
+                            classification_level=col_spec["class"],
+                            source_description=col_spec["s_desc"],
+                            approved_description=col_spec["a_desc"],
+                            status=LifecycleStatus.ACTIVE,
+                        )
+                        session.add(col_obj)
+                    await session.flush()
+
+                    # Assign column tags
+                    for c_tag_name in col_spec.get("tags", []):
+                        if c_tag_name in tag_map:
+                            c_tag = tag_map[c_tag_name]
+                            cta_stmt = select(TagAssignment).where(
+                                TagAssignment.tag_id == c_tag.id,
+                                TagAssignment.entity_type == EntityType.COLUMN,
+                                TagAssignment.entity_id == col_obj.id,
+                            )
+                            existing_cta = (await session.execute(cta_stmt)).scalar_one_or_none()
+                            if not existing_cta:
+                                session.add(
+                                    TagAssignment(
+                                        id=uuid.uuid4(),
+                                        tag_id=c_tag.id,
+                                        entity_type=EntityType.COLUMN,
+                                        entity_id=col_obj.id,
+                                    )
+                                )
+        await session.flush()
+
+        # =====================================================================
+        # 7. DUAL-DIMENSION RBAC PERMISSION RULES
+        # =====================================================================
+        logger.info("Seeding dual-dimension RBAC permission rules...")
+        # 1. DataSteward: Full Curation & View Metadata on root Enterprise Core category
+        rule1_stmt = select(PermissionRule).where(
+            PermissionRule.role_id == role_map["DataSteward"].id,
+            PermissionRule.resource_type == ResourceType.CATEGORY,
+            PermissionRule.resource_id == root_cat.id,
+            PermissionRule.action == PermissionAction.VIEW_METADATA,
+        )
+        if not (await session.execute(rule1_stmt)).scalar_one_or_none():
+            session.add(
+                PermissionRule(
+                    id=uuid.uuid4(),
+                    role_id=role_map["DataSteward"].id,
+                    resource_type=ResourceType.CATEGORY,
+                    resource_id=root_cat.id,
+                    action=PermissionAction.VIEW_METADATA,
+                    effect=PermissionEffect.ALLOW,
+                )
+            )
+
+        # 2. DataAnalyst: ALLOW VIEW_METADATA on Customer Data category
+        cust_cat = cat_map["Customer Data"]
+        rule2_stmt = select(PermissionRule).where(
+            PermissionRule.role_id == role_map["DataAnalyst"].id,
+            PermissionRule.resource_type == ResourceType.CATEGORY,
+            PermissionRule.resource_id == cust_cat.id,
+            PermissionRule.action == PermissionAction.VIEW_METADATA,
+        )
+        if not (await session.execute(rule2_stmt)).scalar_one_or_none():
+            session.add(
+                PermissionRule(
+                    id=uuid.uuid4(),
+                    role_id=role_map["DataAnalyst"].id,
+                    resource_type=ResourceType.CATEGORY,
+                    resource_id=cust_cat.id,
+                    action=PermissionAction.VIEW_METADATA,
+                    effect=PermissionEffect.ALLOW,
+                )
+            )
+
+        # 3. DataAnalyst: Explicit DENY VIEW_METADATA on salary_records table
+        salary_tbl = table_map.get("salary_records")
+        if salary_tbl:
+            rule3_stmt = select(PermissionRule).where(
+                PermissionRule.role_id == role_map["DataAnalyst"].id,
+                PermissionRule.resource_type == ResourceType.TABLE,
+                PermissionRule.resource_id == salary_tbl.id,
+                PermissionRule.action == PermissionAction.VIEW_METADATA,
+            )
+            if not (await session.execute(rule3_stmt)).scalar_one_or_none():
+                session.add(
+                    PermissionRule(
+                        id=uuid.uuid4(),
+                        role_id=role_map["DataAnalyst"].id,
+                        resource_type=ResourceType.TABLE,
+                        resource_id=salary_tbl.id,
+                        action=PermissionAction.VIEW_METADATA,
+                        effect=PermissionEffect.DENY,
+                    )
+                )
+
+        # 4. Group Permission: BI & Analytics Group ALLOW VIEW_METADATA on Customer 360 Lakehouse
+        lake_conn = connection_map.get("Customer 360 Lakehouse")
+        bi_grp = group_map.get("طھغŒظ… ظ‡ظˆط´ طھط¬ط§ط±غŒ ظˆ طھط­ظ„غŒظ„ (BI & Analytics)")
+        if lake_conn and bi_grp:
+            grp_rule_stmt = select(PermissionRule).where(
+                PermissionRule.group_id == bi_grp.id,
+                PermissionRule.resource_type == ResourceType.DATABASE,
+                PermissionRule.resource_id == lake_conn.id,
+                PermissionRule.action == PermissionAction.VIEW_METADATA,
+            )
+            if not (await session.execute(grp_rule_stmt)).scalar_one_or_none():
+                session.add(
+                    PermissionRule(
+                        id=uuid.uuid4(),
+                        group_id=bi_grp.id,
+                        resource_type=ResourceType.DATABASE,
+                        resource_id=lake_conn.id,
+                        action=PermissionAction.VIEW_METADATA,
+                        effect=PermissionEffect.ALLOW,
+                    )
+                )
+
+        # 5. Direct User Permission: developer user ALLOW EDIT_DESCRIPTION on dim_customers table
+        dev_user = user_map.get("developer")
+        dim_cust_tbl = table_map.get("dim_customers")
+        if dev_user and dim_cust_tbl:
+            dev_rule_stmt = select(PermissionRule).where(
+                PermissionRule.user_id == dev_user.id,
+                PermissionRule.resource_type == ResourceType.TABLE,
+                PermissionRule.resource_id == dim_cust_tbl.id,
+                PermissionRule.action == PermissionAction.EDIT_DESCRIPTION,
+            )
+            if not (await session.execute(dev_rule_stmt)).scalar_one_or_none():
+                session.add(
+                    PermissionRule(
+                        id=uuid.uuid4(),
+                        user_id=dev_user.id,
+                        resource_type=ResourceType.TABLE,
+                        resource_id=dim_cust_tbl.id,
+                        action=PermissionAction.EDIT_DESCRIPTION,
+                        effect=PermissionEffect.ALLOW,
+                    )
+                )
+        await session.flush()
+
+        # =====================================================================
+        # 8. TABLE VERSIONS & SCHEMA CHANGE LOGS
+        # =====================================================================
+        logger.info("Seeding historical table snapshot versions...")
+        dim_cust = table_map.get("dim_customers")
+        if dim_cust:
+            v1_cols = [
+                {
+                    "name": "customer_id",
+                    "ordinal_position": 1,
+                    "data_type": "BIGINT",
+                    "raw_data_type": "bigint",
+                    "is_nullable": False,
+                    "is_primary_key": True,
+                    "is_foreign_key": False,
+                    "default_value": None,
+                    "classification_level": "INTERNAL",
+                },
+                {
+                    "name": "email",
+                    "ordinal_position": 2,
+                    "data_type": "VARCHAR(255)",
+                    "raw_data_type": "varchar(255)",
+                    "is_nullable": False,
+                    "is_primary_key": False,
+                    "is_foreign_key": False,
+                    "default_value": None,
+                    "classification_level": "CONFIDENTIAL",
+                },
+                {
+                    "name": "full_name",
+                    "ordinal_position": 3,
+                    "data_type": "VARCHAR(255)",
+                    "raw_data_type": "varchar(255)",
+                    "is_nullable": False,
+                    "is_primary_key": False,
+                    "is_foreign_key": False,
+                    "default_value": None,
+                    "classification_level": "CONFIDENTIAL",
+                },
+            ]
+
+            v2_cols = [
+                *v1_cols,
+                {
+                    "name": "created_at",
+                    "ordinal_position": 4,
+                    "data_type": "TIMESTAMPTZ",
+                    "raw_data_type": "timestamptz",
+                    "is_nullable": False,
+                    "is_primary_key": False,
+                    "is_foreign_key": False,
+                    "default_value": "now()",
+                    "classification_level": "INTERNAL",
+                },
+                {
+                    "name": "is_active",
+                    "ordinal_position": 5,
+                    "data_type": "BOOLEAN",
+                    "raw_data_type": "boolean",
+                    "is_nullable": False,
+                    "is_primary_key": False,
+                    "is_foreign_key": False,
+                    "default_value": "true",
+                    "classification_level": "PUBLIC",
+                },
+            ]
+
+            v3_cols = [
+                *v2_cols,
+                {
+                    "name": "loyalty_tier",
+                    "ordinal_position": 6,
+                    "data_type": "VARCHAR(50)",
+                    "raw_data_type": "varchar(50)",
+                    "is_nullable": True,
+                    "is_primary_key": False,
+                    "is_foreign_key": False,
+                    "default_value": "'BRONZE'",
+                    "classification_level": "INTERNAL",
+                },
+            ]
+
+            # Check if version 1 exists
+            v1_stmt = select(TableVersion).where(
+                TableVersion.table_id == dim_cust.id, TableVersion.version_num == 1
+            )
+            v1_obj = (await session.execute(v1_stmt)).scalar_one_or_none()
+            if not v1_obj:
+                v1_obj = TableVersion(
+                    id=uuid.uuid4(),
+                    table_id=dim_cust.id,
+                    version_num=1,
+                    snapshot_jsonb={"columns": v1_cols},
+                    created_by=user_map["admin"].id,
+                )
+                session.add(v1_obj)
+            else:
+                v1_obj.snapshot_jsonb = {"columns": v1_cols}
+            await session.flush()
+
+            # Version 2
+            v2_stmt = select(TableVersion).where(
+                TableVersion.table_id == dim_cust.id, TableVersion.version_num == 2
+            )
+            v2_obj = (await session.execute(v2_stmt)).scalar_one_or_none()
+            if not v2_obj:
+                v2_obj = TableVersion(
+                    id=uuid.uuid4(),
+                    table_id=dim_cust.id,
+                    version_num=2,
+                    snapshot_jsonb={"columns": v2_cols},
+                    created_by=user_map["steward"].id,
+                )
+                session.add(v2_obj)
+                await session.flush()
+
+                session.add(
+                    SchemaChangeLog(
+                        id=uuid.uuid4(),
+                        table_id=dim_cust.id,
+                        version_id=v2_obj.id,
+                        change_type=SchemaChangeType.COLUMN_ADDED,
+                        column_name="created_at",
+                        old_value=None,
+                        new_value={"data_type": "TIMESTAMPTZ"},
+                        actor_id=user_map["steward"].id,
+                    )
+                )
+            else:
+                v2_obj.snapshot_jsonb = {"columns": v2_cols}
+            await session.flush()
+
+            # Version 3
+            v3_stmt = select(TableVersion).where(
+                TableVersion.table_id == dim_cust.id, TableVersion.version_num == 3
+            )
+            v3_obj = (await session.execute(v3_stmt)).scalar_one_or_none()
+            if not v3_obj:
+                v3_obj = TableVersion(
+                    id=uuid.uuid4(),
+                    table_id=dim_cust.id,
+                    version_num=3,
+                    snapshot_jsonb={"columns": v3_cols},
+                    created_by=user_map["admin"].id,
+                )
+                session.add(v3_obj)
+                await session.flush()
+
+                session.add(
+                    SchemaChangeLog(
+                        id=uuid.uuid4(),
+                        table_id=dim_cust.id,
+                        version_id=v3_obj.id,
+                        change_type=SchemaChangeType.COLUMN_ADDED,
+                        column_name="loyalty_tier",
+                        old_value=None,
+                        new_value={"data_type": "VARCHAR(50)"},
+                        actor_id=user_map["admin"].id,
+                    )
+                )
+            else:
+                v3_obj.snapshot_jsonb = {"columns": v3_cols}
+            await session.flush()
+        await session.flush()
+
+        # =====================================================================
+        # 9. PARTITIONED AUDIT LOGS
+        # =====================================================================
+        logger.info("Seeding partitioned immutable audit trail...")
+        audit_events = [
+            {
+                "actor": "admin",
+                "action": "DATABASE_REGISTERED",
+                "entity_type": EntityType.DATABASE,
+                "entity_id": connection_map["Analytics Data Warehouse"].id,
+                "diff": {"connection_name": "Analytics Data Warehouse", "engine": "POSTGRESQL"},
+            },
+            {
+                "actor": "steward",
+                "action": "EDIT_DESCRIPTION",
+                "entity_type": EntityType.TABLE,
+                "entity_id": table_map["dim_customers"].id,
+                "diff": {
+                    "field": "approved_description",
+                    "old_value": None,
+                    "new_value": table_map["dim_customers"].approved_description,
+                },
+            },
+            {
+                "actor": "steward",
+                "action": "TAG_ASSIGNED",
+                "entity_type": EntityType.TABLE,
+                "entity_id": table_map["dim_customers"].id,
+                "diff": {"tag": "Gold-Tier", "assigned_to": "dim_customers"},
+            },
+        ]
+        for a_event in audit_events:
+            session.add(
+                AuditLog(
+                    id=uuid.uuid4(),
+                    created_at=datetime.now(timezone.utc),
+                    actor_username=a_event["actor"],
+                    actor_id=user_map[a_event["actor"]].id,
+                    action=a_event["action"],
+                    entity_type=a_event["entity_type"],
+                    entity_id=a_event["entity_id"],
+                    diff_jsonb=a_event["diff"],
+                )
+            )
+
+        # Commit all core transactional entities before refreshing materialized views
+        await session.commit()
+
+    # =====================================================================
+    # 10. REFRESH MATERIALIZED VIEWS
+    # =====================================================================
+    logger.info("Refreshing PostgreSQL reporting materialized views concurrently...")
+    refreshed = await report_service.refresh_all_materialized_views_concurrently()
+    for view_name, status in refreshed.items():
+        logger.info("Refreshed materialized view '%s': %s", view_name, status)
+
+    logger.info("=====================================================================")
+    logger.info("Enterprise Data Catalog Demo Seeding Completed Successfully!")
+    logger.info("Demo Login Credentials:")
+    logger.info("  SuperAdmin: username='admin'   password='Admin#2026'")
+    logger.info("  Steward:    username='steward' password='Steward#2026'")
+    logger.info("  Analyst:    username='analyst' password='Analyst#2026'")
+    logger.info("=====================================================================")
+
+
+if __name__ == "__main__":
+    asyncio.run(seed_all_demo_data())
+
+=== FILE: D:\datacatalog\backend\scripts\verify_live_endpoints.py ===
+import urllib.request
+import json
+
+req = urllib.request.Request(
+    'http://localhost:8000/api/v1/auth/login',
+    data=json.dumps({'username': 'admin', 'password': 'Admin#2026'}).encode('utf-8'),
+    headers={'Content-Type': 'application/json'}
+)
+with urllib.request.urlopen(req) as resp:
+    token = json.loads(resp.read().decode())['access_token']
+    print('[OK] Logged in as admin, got token')
+
+headers = {'Authorization': 'Bearer ' + token}
+
+# Test 1: Permissions Registry
+req1 = urllib.request.Request('http://localhost:8000/api/v1/roles/permissions-registry', headers=headers)
+with urllib.request.urlopen(req1) as resp1:
+    mods = json.loads(resp1.read().decode())
+    print(f'[OK] Permissions registry returned {len(mods)} modules')
+
+# Test 2: Groups (paginated)
+req2 = urllib.request.Request('http://localhost:8000/api/v1/groups?page=1&page_size=10', headers=headers)
+with urllib.request.urlopen(req2) as resp2:
+    grps = json.loads(resp2.read().decode())
+    print(f'[OK] Groups endpoint returned total={grps["total"]}, items={len(grps["items"])}')
+    for g in grps['items']:
+        print(f'   Group: {g["name"]} (users={g["user_count"]}, roles={g["role_count"]})')
+
+# Test 3: Users (paginated)
+req3 = urllib.request.Request('http://localhost:8000/api/v1/users?page=1&page_size=10', headers=headers)
+with urllib.request.urlopen(req3) as resp3:
+    users_data = json.loads(resp3.read().decode())
+    print(f'[OK] Users endpoint returned total={users_data["total"]}, items={len(users_data["items"])}')
+    sample_user = users_data['items'][0]
+    sample_user_id = sample_user['id']
+    print(f'   Sample user: {sample_user["username"]} (id={sample_user_id}, phone={sample_user["phone"]})')
+
+# Test 4: Effective permissions for sample user
+req4 = urllib.request.Request(f'http://localhost:8000/api/v1/users/{sample_user_id}/effective-permissions', headers=headers)
+with urllib.request.urlopen(req4) as resp4:
+    eff = json.loads(resp4.read().decode())
+    print(f'[OK] Effective permissions returned {len(eff)} rows for {sample_user["username"]}')
+    if eff:
+        print(f'   Sample row: resource={eff[0]["resource_name"]}, result={eff[0]["result"]}, source={eff[0]["source_name"]}')
+
+# Test 5: User Activity
+req5 = urllib.request.Request(f'http://localhost:8000/api/v1/users/{sample_user_id}/activity', headers=headers)
+with urllib.request.urlopen(req5) as resp5:
+    acts = json.loads(resp5.read().decode())
+    print(f'[OK] Activity endpoint returned {len(acts)} events')
+
+# Test 6: Physical Tree
+req6 = urllib.request.Request('http://localhost:8000/api/v1/tables/tree/physical', headers=headers)
+with urllib.request.urlopen(req6) as resp6:
+    tree = json.loads(resp6.read().decode())
+    print(f'[OK] Physical tree returned {len(tree)} database connections')
+    for c in tree:
+        print(f'   DB: {c["name"]} ({c["database_name"]}) with {len(c["schemas"])} schemas')
+
+print('\n*** ALL LIVE BACKEND ENDPOINTS VERIFIED 100% OPERATIONAL ***')
+
+=== FILE: D:\datacatalog\backend\scripts\__init__.py ===
+# Scripts package
+
+

@@ -195,40 +195,29 @@ class OllamaService:
                 "",
                 "خروجی باید دقیقاً یک آبجکت JSON معتبر با ساختار زیر باشد و هیچ متن اضافه‌ای خارج از JSON نداشته باشد:",
                 '{',
-                '  "table_description": "<توضیح فارسی مختصر و کاربردی جدول>",',
+                '  "table_description": "<توضیح فارسی مختصر جدول (حداکثر ۱۵ کلمه)>",',
                 '  "columns": {',
-                '    "<column_name>": "<توضیح فارسی مختصر ستون>"',
+                '    "<column_name>": ["<پیشنهاد ۱>", "<پیشنهاد ۲>", "<پیشنهاد ۳>"]',
                 '  }',
                 '}',
+                "برای هر ستون ۲ تا ۳ پیشنهاد متفاوت، کوتاه (حداکثر ۱۰ کلمه) و کاربردی به زبان فارسی در قالب آرایه ارائه دهید.",
             ]
         )
         return "\n".join(prompt_sections)
 
-    async def generate_table_and_column_descriptions(
-        self,
-        table: CatalogTable,
-        columns: List[CatalogColumn],
-        sample_rows: Optional[List[Dict[str, Any]]] = None,
-        database_name: Optional[str] = None,
-        schema_name: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        """
-        Calls local Ollama /api/chat (stream=False, format='json') to generate Persian
-        table and column descriptions.
-        """
-        prompt = self._build_description_prompt(
-            table=table,
-            columns=columns,
-            sample_rows=sample_rows,
-            database_name=database_name,
-            schema_name=schema_name,
-        )
-
+    async def _call_ollama_chat_json(self, prompt: str) -> Dict[str, Any]:
+        """Executes a single /api/chat JSON request against local Ollama."""
         url = f"{self.base_url}/api/chat"
         request_body = {
             "model": self.llm_model,
             "stream": False,
             "format": "json",
+            "keep_alive": "10m",
+            "options": {
+                "temperature": 0.3,
+                "num_ctx": 2048,
+                "num_predict": 380,
+            },
             "messages": [
                 {
                     "role": "system",
@@ -241,8 +230,15 @@ class OllamaService:
             ],
         }
 
+        timeout = httpx.Timeout(
+            connect=10.0,
+            read=self.timeout_seconds,
+            write=15.0,
+            pool=10.0,
+        )
+
         try:
-            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+            async with httpx.AsyncClient(timeout=timeout) as client:
                 response = await client.post(url, json=request_body)
                 response.raise_for_status()
                 raw_payload = response.json()
@@ -302,13 +298,67 @@ class OllamaService:
         table_desc = parsed.get("table_description")
         cols_dict = parsed.get("columns")
 
-        normalized_cols: Dict[str, str] = {}
+        normalized_cols: Dict[str, List[str]] = {}
         if isinstance(cols_dict, dict):
             for k, v in cols_dict.items():
-                if v is not None and str(v).strip():
-                    normalized_cols[str(k)] = str(v).strip()
+                suggestions: List[str] = []
+                if isinstance(v, list):
+                    for item in v:
+                        text = str(item).strip() if item is not None else ""
+                        if text and text not in suggestions:
+                            suggestions.append(text)
+                        if len(suggestions) >= 3:
+                            break
+                elif v is not None and str(v).strip():
+                    suggestions.append(str(v).strip())
+                if suggestions:
+                    normalized_cols[str(k)] = suggestions
 
         return {
             "table_description": str(table_desc).strip() if table_desc else "",
             "columns": normalized_cols,
+        }
+
+    async def generate_table_and_column_descriptions(
+        self,
+        table: CatalogTable,
+        columns: List[CatalogColumn],
+        sample_rows: Optional[List[Dict[str, Any]]] = None,
+        database_name: Optional[str] = None,
+        schema_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Calls local Ollama /api/chat (stream=False, format='json') to generate Persian
+        table and column descriptions, batching wide tables to avoid LLM timeouts.
+        """
+        batch_size = 3
+        if len(columns) <= batch_size:
+            prompt = self._build_description_prompt(
+                table=table,
+                columns=columns,
+                sample_rows=sample_rows,
+                database_name=database_name,
+                schema_name=schema_name,
+            )
+            return await self._call_ollama_chat_json(prompt)
+
+        merged_table_desc = ""
+        merged_columns: Dict[str, List[str]] = {}
+        for idx in range(0, len(columns), batch_size):
+            batch_cols = columns[idx : idx + batch_size]
+            prompt = self._build_description_prompt(
+                table=table,
+                columns=batch_cols,
+                sample_rows=sample_rows if idx == 0 else None,
+                database_name=database_name,
+                schema_name=schema_name,
+            )
+            batch_result = await self._call_ollama_chat_json(prompt)
+            if not merged_table_desc and batch_result.get("table_description"):
+                merged_table_desc = batch_result["table_description"]
+            merged_columns.update(batch_result.get("columns") or {})
+
+        return {
+            "table_description": merged_table_desc,
+            "columns": merged_columns,
         }

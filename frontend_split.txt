@@ -8671,6 +8671,989 @@ export class LoginComponent {
   }
 }
 
+=== FILE: D:\datacatalog\frontend\src\app\features\catalog\components\ai-copilot-drawer\ai-copilot-drawer.component.css ===
+.copilot-backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(2px);
+  z-index: 1100;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.copilot-drawer {
+  width: min(560px, 100vw);
+  height: 100%;
+  background-color: #ffffff;
+  box-shadow: -8px 0 32px rgba(15, 23, 42, 0.18);
+  display: flex;
+  flex-direction: column;
+  direction: rtl;
+  border-right: 1px solid var(--slate-200, #e2e8f0);
+}
+
+.copilot-header {
+  padding: 16px 20px 14px;
+  border-bottom: 1px solid var(--slate-200, #e2e8f0);
+  background: linear-gradient(180deg, #f8fafc 0%, #ffffff 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.copilot-header-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.copilot-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.copilot-title-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #4f46e5, #7c3aed);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.1rem;
+  flex-shrink: 0;
+}
+
+.copilot-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--slate-900, #0f172a);
+}
+
+.copilot-subtitle {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  color: var(--slate-500, #64748b);
+}
+
+.copilot-close-btn {
+  border: 1px solid var(--slate-200, #e2e8f0);
+  background: #ffffff;
+  color: var(--slate-600, #475569);
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
+}
+
+.copilot-close-btn:hover {
+  background: var(--slate-100, #f1f5f9);
+  color: var(--slate-900, #0f172a);
+}
+
+.copilot-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.copilot-status-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.status-online {
+  background-color: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+}
+
+.status-online .status-dot {
+  background-color: #10b981;
+}
+
+.status-offline {
+  background-color: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+.status-offline .status-dot {
+  background-color: #f59e0b;
+}
+
+.status-checking {
+  background-color: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+
+.btn-clear-chat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--slate-200, #e2e8f0);
+  background: #ffffff;
+  color: var(--slate-600, #475569);
+  font-size: 0.74rem;
+  cursor: pointer;
+}
+
+.btn-clear-chat:hover {
+  background: #fef2f2;
+  color: #dc2626;
+  border-color: #fecaca;
+}
+
+.btn-index-metadata {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid #c7d2fe;
+  background-color: #eef2ff;
+  color: #4338ca;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-index-metadata:hover:not(:disabled) {
+  background-color: #e0e7ff;
+}
+
+.btn-index-metadata:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.index-summary-badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background-color: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.index-error-badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background-color: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 0.78rem;
+}
+
+.copilot-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 20px;
+  background-color: #f8fafc;
+}
+
+.copilot-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 28px 12px;
+}
+
+.empty-sparkles-circle {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #eef2ff, #f3e8ff);
+  color: #6d28d9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.45rem;
+  margin-bottom: 12px;
+}
+
+.copilot-empty-state h3 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+  color: var(--slate-900, #0f172a);
+}
+
+.copilot-empty-state p {
+  margin: 0 0 18px;
+  font-size: 0.85rem;
+  color: var(--slate-600, #475569);
+  line-height: 1.6;
+}
+
+.starter-prompts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: 100%;
+}
+
+.starter-prompt-chip {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  text-align: right;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--slate-200, #e2e8f0);
+  background-color: #ffffff;
+  color: var(--slate-800, #1e293b);
+  font-size: 0.84rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.starter-prompt-chip i {
+  color: #6d28d9;
+  flex-shrink: 0;
+}
+
+.starter-prompt-chip:hover {
+  border-color: #a5b4fc;
+  background-color: #f5f3ff;
+  transform: translateY(-1px);
+}
+
+.conversation-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.message-row {
+  display: flex;
+  width: 100%;
+}
+
+.message-user {
+  justify-content: flex-start;
+}
+
+.message-assistant,
+.message-error {
+  justify-content: flex-end;
+}
+
+.message-bubble {
+  max-width: 92%;
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-size: 0.88rem;
+  line-height: 1.65;
+}
+
+.message-user .message-bubble {
+  background-color: #4f46e5;
+  color: #ffffff;
+  border-bottom-right-radius: 4px;
+}
+
+.message-assistant .message-bubble {
+  background-color: #ffffff;
+  color: var(--slate-800, #1e293b);
+  border: 1px solid var(--slate-200, #e2e8f0);
+  border-bottom-left-radius: 4px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+}
+
+.message-error .message-bubble {
+  background-color: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+
+.message-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 5px;
+  font-size: 0.74rem;
+  opacity: 0.85;
+}
+
+.message-sender {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.message-model {
+  font-size: 0.7rem;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background-color: rgba(148, 163, 184, 0.16);
+}
+
+.message-content {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.message-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #4f46e5;
+  font-weight: 500;
+}
+
+.message-sources {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--slate-200, #e2e8f0);
+}
+
+.sources-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--slate-500, #64748b);
+  margin-bottom: 6px;
+}
+
+.sources-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.source-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 1px solid #c7d2fe;
+  background-color: #eef2ff;
+  color: #3730a3;
+  font-size: 0.76rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.source-chip:hover {
+  background-color: #e0e7ff;
+  border-color: #818cf8;
+}
+
+.source-path {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.source-score {
+  padding: 1px 5px;
+  border-radius: 999px;
+  background-color: #4f46e5;
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.copilot-footer {
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--slate-200, #e2e8f0);
+  background-color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scope-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background-color: #f8fafc;
+  border: 1px solid var(--slate-200, #e2e8f0);
+  font-size: 0.76rem;
+  color: var(--slate-600, #475569);
+}
+
+.scope-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.scope-toggle-btn {
+  border: none;
+  background: transparent;
+  color: #4f46e5;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.scope-toggle-btn:hover {
+  text-decoration: underline;
+}
+
+.input-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.copilot-textarea {
+  flex: 1;
+  resize: none;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--slate-300, #cbd5e1);
+  font-family: inherit;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.copilot-textarea:focus {
+  border-color: #6366f1;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.14);
+}
+
+.btn-send-question {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  border: none;
+  background: linear-gradient(135deg, #4f46e5, #6d28d9);
+  color: #ffffff;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  height: 42px;
+  flex-shrink: 0;
+  transition: opacity 0.15s ease;
+}
+
+.btn-send-question:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.btn-send-question:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.mono-font {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+=== FILE: D:\datacatalog\frontend\src\app\features\catalog\components\ai-copilot-drawer\ai-copilot-drawer.component.html ===
+@if (visible()) {
+  <div class="copilot-backdrop" (click)="close()">
+    <aside
+      class="copilot-drawer"
+      dir="rtl"
+      role="dialog"
+      aria-modal="true"
+      aria-label="ط¯ط³طھغŒط§ط± ظ‡ظˆط´ظ…ظ†ط¯ ظ…طھط§ط¯غŒطھط§ (AI Copilot)"
+      (click)="$event.stopPropagation()"
+    >
+      <!-- Header -->
+      <header class="copilot-header">
+        <div class="copilot-header-top">
+          <div class="copilot-title-group">
+            <span class="copilot-title-icon">
+              <i class="pi pi-sparkles"></i>
+            </span>
+            <div>
+              <h2 class="copilot-title">ط¯ط³طھغŒط§ط± ظ‡ظˆط´ظ…ظ†ط¯ ظ…طھط§ط¯غŒطھط§ (AI Copilot)</h2>
+              <p class="copilot-subtitle">ظ¾ط±ط³ط´â€Œظˆظ¾ط§ط³ط® ظ‡ظˆط´ظ…ظ†ط¯ ظ…ط¨طھظ†غŒ ط¨ط± ظ…طھط§ط¯غŒطھط§ ظˆ ط¯ط³طھط±ط³غŒâ€Œظ‡ط§غŒ ظ…ط¬ط§ط² ط´ظ…ط§</p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            class="copilot-close-btn"
+            (click)="close()"
+            title="ط¨ط³طھظ† ط¯ط³طھغŒط§ط± ظ‡ظˆط´ظ…ظ†ط¯"
+            aria-label="ط¨ط³طھظ†"
+          >
+            <i class="pi pi-times"></i>
+          </button>
+        </div>
+
+        <!-- Status & Index Action Bar -->
+        <div class="copilot-toolbar">
+          <div class="copilot-status-group">
+            @if (isCheckingHealth()) {
+              <span class="status-pill status-checking">
+                <i class="pi pi-spin pi-spinner"></i>
+                ط¯ط± ط­ط§ظ„ ط¨ط±ط±ط³غŒ ظˆط¶ط¹غŒطھ Ollama...
+              </span>
+            } @else if (health()?.available) {
+              <span class="status-pill status-online">
+                <span class="status-dot"></span>
+                ط¢ظ†ظ„ط§غŒظ† â€¢ {{ health()?.configured_model }}
+              </span>
+            } @else {
+              <span class="status-pill status-offline">
+                <span class="status-dot"></span>
+                ط¢ظپظ„ط§غŒظ† (Ollama ط¯ط± ط¯ط³طھط±ط³ ظ†غŒط³طھ)
+              </span>
+            }
+
+            @if (messages().length > 0) {
+              <button
+                type="button"
+                class="btn-clear-chat"
+                (click)="clearConversation()"
+                title="ظ¾ط§ع© ع©ط±ط¯ظ† طھط§ط±غŒط®ع†ظ‡ ع¯ظپطھع¯ظˆ"
+              >
+                <i class="pi pi-trash"></i>
+                ظ¾ط§ع© ع©ط±ط¯ظ† ع¯ظپطھع¯ظˆ
+              </button>
+            }
+          </div>
+
+          @if (canIndexMetadata()) {
+            <button
+              type="button"
+              class="btn-index-metadata"
+              [disabled]="isIndexing()"
+              (click)="triggerIndex()"
+            >
+              @if (isIndexing()) {
+                <i class="pi pi-spin pi-spinner"></i>
+                <span>ط¯ط± ط­ط§ظ„ ط§غŒظ†ط¯ع©ط³...</span>
+              } @else {
+                <i class="pi pi-refresh"></i>
+                <span>ط¨ظ‡â€Œط±ظˆط²ط±ط³ط§ظ†غŒ ط§غŒظ†ط¯ع©ط³ ظ‡ظˆط´ظ…ظ†ط¯</span>
+              }
+            </button>
+          }
+        </div>
+
+        @if (indexSummary(); as summary) {
+          <div class="index-summary-badge">
+            <i class="pi pi-check-circle"></i>
+            <span>{{ summary.indexed }} ط¬ط¯ظˆظ„ ط§غŒظ†ط¯ع©ط³ ط´ط¯طŒ {{ summary.skipped }} ط¬ط¯ظˆظ„ ط¨ط¯ظˆظ† طھط؛غŒغŒط±</span>
+          </div>
+        }
+
+        @if (indexError(); as errText) {
+          <div class="index-error-badge">
+            <i class="pi pi-exclamation-triangle"></i>
+            <span>{{ errText }}</span>
+          </div>
+        }
+      </header>
+
+      <!-- Conversation Feed -->
+      <div class="copilot-body">
+        @if (messages().length === 0) {
+          <div class="copilot-empty-state">
+            <div class="empty-sparkles-circle">
+              <i class="pi pi-sparkles"></i>
+            </div>
+            <h3>ط§ط² ظ…طھط§ط¯غŒطھط§غŒ ع©ط§طھط§ظ„ظˆع¯ ط¨ظ¾ط±ط³غŒط¯</h3>
+            <p>
+              ط³ط¤ط§ظ„ ط®ظˆط¯ ط±ط§ ط¨ظ‡ ظپط§ط±ط³غŒ غŒط§ ط§ظ†ع¯ظ„غŒط³غŒ ط¨ظ†ظˆغŒط³غŒط¯ غŒط§ غŒع©غŒ ط§ط² ظ¾ط±ط³ط´â€Œظ‡ط§غŒ ظ¾غŒط´ظ†ظ‡ط§ط¯غŒ ط²غŒط± ط±ط§ ط§ظ†طھط®ط§ط¨ ع©ظ†غŒط¯:
+            </p>
+
+            <div class="starter-prompts-list">
+              @for (prompt of starterPrompts; track prompt) {
+                <button
+                  type="button"
+                  class="starter-prompt-chip"
+                  (click)="useStarterPrompt(prompt)"
+                >
+                  <i class="pi pi-bolt"></i>
+                  <span>{{ prompt }}</span>
+                </button>
+              }
+            </div>
+          </div>
+        } @else {
+          <div class="conversation-feed">
+            @for (msg of messages(); track msg.id) {
+              <div class="message-row" [class.message-user]="msg.role === 'user'" [class.message-assistant]="msg.role === 'assistant'" [class.message-error]="msg.role === 'error'">
+                <div class="message-bubble">
+                  <div class="message-meta">
+                    <span class="message-sender">
+                      @if (msg.role === 'user') {
+                        ط´ظ…ط§
+                      } @else if (msg.role === 'assistant') {
+                        <i class="pi pi-sparkles"></i> ط¯ط³طھغŒط§ط± ظ‡ظˆط´ظ…ظ†ط¯
+                      } @else {
+                        <i class="pi pi-exclamation-circle"></i> ط®ط·ط§
+                      }
+                    </span>
+                    @if (msg.model) {
+                      <span class="message-model mono-font">{{ msg.model }}</span>
+                    }
+                  </div>
+
+                  <div class="message-content">{{ msg.content }}</div>
+
+                  @if (msg.sources && msg.sources.length > 0) {
+                    <div class="message-sources">
+                      <div class="sources-label">ط¬ط¯ط§ظˆظ„ ظ…ط±طھط¨ط·:</div>
+                      <div class="sources-chips">
+                        @for (src of msg.sources; track src.table_id) {
+                          <button
+                            type="button"
+                            class="source-chip"
+                            (click)="onSourceClick(src)"
+                            [title]="'ظ…ط´ط§ظ‡ط¯ظ‡ ط´ظ†ط§ط³ظ†ط§ظ…ظ‡ ط¬ط¯ظˆظ„ ' + src.table_name"
+                          >
+                            <i class="pi pi-table"></i>
+                            <span class="source-path mono-font">
+                              {{ src.database_name }}.{{ src.schema_name }}.{{ src.table_name }}
+                            </span>
+                            <span class="source-score">
+                              {{ formatRelevancePercent(src.relevance_score) }}%
+                            </span>
+                          </button>
+                        }
+                      </div>
+                    </div>
+                  }
+                </div>
+              </div>
+            }
+
+            @if (isAsking()) {
+              <div class="message-row message-assistant">
+                <div class="message-bubble message-loading">
+                  <i class="pi pi-spin pi-spinner"></i>
+                  <span>ط¯ط± ط­ط§ظ„ طھط­ظ„غŒظ„ ظ…طھط§ط¯غŒطھط§...</span>
+                </div>
+              </div>
+            }
+          </div>
+        }
+      </div>
+
+      <!-- Input Footer -->
+      <footer class="copilot-footer">
+        @if (defaultDatabase().trim()) {
+          <div class="scope-bar">
+            <span class="scope-indicator">
+              <i class="pi pi-database"></i>
+              @if (scopeToDefaultDatabase()) {
+                ظ…ط­ط¯ظˆط¯ظ‡ ط¬ط³طھط¬ظˆ: <strong class="mono-font">{{ defaultDatabase() }}</strong>
+              } @else {
+                ظ…ط­ط¯ظˆط¯ظ‡ ط¬ط³طھط¬ظˆ: <strong>ظ‡ظ…ظ‡ ظ¾ط§غŒع¯ط§ظ‡â€Œظ‡ط§غŒ ط¯ط§ط¯ظ‡ ظ…ط¬ط§ط²</strong>
+              }
+            </span>
+            <button
+              type="button"
+              class="scope-toggle-btn"
+              (click)="toggleDatabaseScope()"
+            >
+              @if (scopeToDefaultDatabase()) {
+                ط¬ط³طھط¬ظˆ ط¯ط± ظ‡ظ…ظ‡ ظ¾ط§غŒع¯ط§ظ‡â€Œظ‡ط§
+              } @else {
+                ظپظ‚ط· {{ defaultDatabase() }}
+              }
+            </button>
+          </div>
+        }
+
+        <div class="input-composer">
+          <textarea
+            class="copilot-textarea"
+            rows="2"
+            [ngModel]="questionInput()"
+            (ngModelChange)="questionInput.set($event)"
+            (keydown)="onInputKeydown($event)"
+            [disabled]="isAsking()"
+            placeholder="ط³ط¤ط§ظ„ ط®ظˆط¯ ط¯ط±ط¨ط§ط±ظ‡ ط¬ط¯ط§ظˆظ„طŒ ط³طھظˆظ†â€Œظ‡ط§طŒ ط¯ط§ط¯ظ‡â€Œظ‡ط§غŒ ط­ط³ط§ط³ غŒط§ ظ…ط³طھظ†ط¯ط§طھ ط±ط§ ط¨ظ¾ط±ط³غŒط¯... (Enter ط¨ط±ط§غŒ ط§ط±ط³ط§ظ„طŒ Shift+Enter ط¨ط±ط§غŒ ط®ط· ط¬ط¯غŒط¯)"
+          ></textarea>
+          <button
+            type="button"
+            class="btn-send-question"
+            [disabled]="isAsking() || !questionInput().trim()"
+            (click)="sendQuestion()"
+            title="ط§ط±ط³ط§ظ„ ظ¾ط±ط³ط´"
+          >
+            @if (isAsking()) {
+              <i class="pi pi-spin pi-spinner"></i>
+            } @else {
+              <i class="pi pi-send"></i>
+            }
+            <span>ط§ط±ط³ط§ظ„</span>
+          </button>
+        </div>
+      </footer>
+    </aside>
+  </div>
+}
+
+=== FILE: D:\datacatalog\frontend\src\app\features\catalog\components\ai-copilot-drawer\ai-copilot-drawer.component.ts ===
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  model,
+  output,
+  signal,
+  untracked,
+} from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import {
+  AiAskSource,
+  AiCopilotService,
+  AiHealthResponse,
+  AiIndexResponse,
+} from '../../services/ai-copilot.service';
+import { RbacService } from '../../../../core/auth/rbac.service';
+
+export interface CopilotMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'error';
+  content: string;
+  sources?: AiAskSource[];
+  model?: string;
+  timestamp: Date;
+}
+
+@Component({
+  selector: 'app-ai-copilot-drawer',
+  standalone: true,
+  imports: [CommonModule, FormsModule],
+  templateUrl: './ai-copilot-drawer.component.html',
+  styleUrls: ['./ai-copilot-drawer.component.css'],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class AiCopilotDrawerComponent {
+  private readonly aiService = inject(AiCopilotService);
+  private readonly rbac = inject(RbacService);
+
+  readonly visible = model<boolean>(false);
+  readonly defaultDatabase = input<string>('');
+  readonly selectTable = output<string>();
+
+  readonly health = signal<AiHealthResponse | null>(null);
+  readonly isCheckingHealth = signal<boolean>(false);
+  readonly isIndexing = signal<boolean>(false);
+  readonly indexSummary = signal<AiIndexResponse | null>(null);
+  readonly indexError = signal<string | null>(null);
+
+  readonly messages = signal<CopilotMessage[]>([]);
+  readonly questionInput = signal<string>('');
+  readonly isAsking = signal<boolean>(false);
+  readonly scopeToDefaultDatabase = signal<boolean>(true);
+
+  readonly starterPrompts: readonly string[] = [
+    'ع©ط¯ط§ظ… ط¬ط¯ط§ظˆظ„ ط­ط§ظˆغŒ ط§ط·ظ„ط§ط¹ط§طھ ظ…ط­ط±ظ…ط§ظ†ظ‡ غŒط§ ظ‡ظˆغŒطھغŒ (PII) ظ‡ط³طھظ†ط¯طں',
+    'ط¬ط¯ط§ظˆظ„ ط¯ط§ط±ط§غŒ ط¨غŒط´طھط±غŒظ† طھط¹ط¯ط§ط¯ ط±ع©ظˆط±ط¯ ظˆ ط§ط±طھط¨ط§ط·ط§طھ ع©ظ„غŒط¯ ط®ط§ط±ط¬غŒ ط±ط§ ظ…ط¹ط±ظپغŒ ع©ظ†.',
+    'ع©ط¯ط§ظ… ط¬ط¯ط§ظˆظ„ ظ‡ظ†ظˆط² طھظˆط¶غŒط­ط§طھ ظ…طµظˆط¨ ظ†ط¯ط§ط±ظ†ط¯طں',
+  ];
+
+  readonly canIndexMetadata = computed<boolean>(() => {
+    if (typeof this.rbac.hasAnyPermission === 'function') {
+      return this.rbac.hasAnyPermission(['MANAGE_CONNECTIONS', 'EDIT_DESCRIPTION']);
+    }
+    return this.rbac.hasPermission('EDIT_DESCRIPTION');
+  });
+
+  readonly activeDatabaseScope = computed<string | undefined>(() => {
+    const db = this.defaultDatabase().trim();
+    if (!db || !this.scopeToDefaultDatabase()) {
+      return undefined;
+    }
+    return db;
+  });
+
+  constructor() {
+    effect(() => {
+      const isOpen = this.visible();
+      if (isOpen) {
+        untracked(() => {
+          this.checkHealth();
+          if (this.defaultDatabase().trim()) {
+            this.scopeToDefaultDatabase.set(true);
+          }
+        });
+      }
+    });
+  }
+
+  close(): void {
+    this.visible.set(false);
+  }
+
+  checkHealth(): void {
+    this.isCheckingHealth.set(true);
+    this.aiService.getHealth().subscribe({
+      next: (res) => {
+        this.health.set(res);
+        this.isCheckingHealth.set(false);
+      },
+      error: () => {
+        this.health.set({
+          available: false,
+          models: [],
+          base_url: '',
+          configured_model: '',
+        });
+        this.isCheckingHealth.set(false);
+      },
+    });
+  }
+
+  triggerIndex(): void {
+    if (this.isIndexing()) {
+      return;
+    }
+    this.isIndexing.set(true);
+    this.indexError.set(null);
+    this.indexSummary.set(null);
+
+    this.aiService.indexMetadata().subscribe({
+      next: (res) => {
+        this.indexSummary.set(res);
+        this.isIndexing.set(false);
+      },
+      error: (err) => {
+        const detail = err?.error?.detail || 'ط®ط·ط§ ط¯ط± ط¨ظ‡â€Œط±ظˆط²ط±ط³ط§ظ†غŒ ط§غŒظ†ط¯ع©ط³ ظ‡ظˆط´ظ…ظ†ط¯ ظ…طھط§ط¯غŒطھط§';
+        this.indexError.set(detail);
+        this.isIndexing.set(false);
+      },
+    });
+  }
+
+  useStarterPrompt(prompt: string): void {
+    this.questionInput.set(prompt);
+    this.sendQuestion();
+  }
+
+  toggleDatabaseScope(): void {
+    this.scopeToDefaultDatabase.update((v) => !v);
+  }
+
+  onInputKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      this.sendQuestion();
+    }
+  }
+
+  sendQuestion(): void {
+    const q = this.questionInput().trim();
+    if (!q || this.isAsking()) {
+      return;
+    }
+
+    const userMsg: CopilotMessage = {
+      id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      role: 'user',
+      content: q,
+      timestamp: new Date(),
+    };
+
+    this.messages.update((prev) => [...prev, userMsg]);
+    this.questionInput.set('');
+    this.isAsking.set(true);
+
+    const dbScope = this.activeDatabaseScope();
+    this.aiService.ask(q, dbScope).subscribe({
+      next: (res) => {
+        const assistantMsg: CopilotMessage = {
+          id: `ai-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          role: 'assistant',
+          content: res.answer,
+          sources: res.sources || [],
+          model: res.model,
+          timestamp: new Date(),
+        };
+        this.messages.update((prev) => [...prev, assistantMsg]);
+        this.isAsking.set(false);
+      },
+      error: (err) => {
+        const detail =
+          err?.error?.detail || 'ط®ط·ط§ ط¯ط± ط¯ط±غŒط§ظپطھ ظ¾ط§ط³ط® ط§ط² ط¯ط³طھغŒط§ط± ظ‡ظˆط´ظ…ظ†ط¯. ظ„ط·ظپط§ظ‹ ظˆط¶ط¹غŒطھ Ollama ط±ط§ ط¨ط±ط±ط³غŒ ع©ظ†غŒط¯.';
+        const errMsg: CopilotMessage = {
+          id: `err-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          role: 'error',
+          content: detail,
+          timestamp: new Date(),
+        };
+        this.messages.update((prev) => [...prev, errMsg]);
+        this.isAsking.set(false);
+      },
+    });
+  }
+
+  onSourceClick(source: AiAskSource): void {
+    this.selectTable.emit(source.table_id);
+    this.visible.set(false);
+  }
+
+  formatRelevancePercent(score: number): number {
+    if (!Number.isFinite(score)) {
+      return 0;
+    }
+    const pct = score <= 1 ? score * 100 : score;
+    return Math.max(0, Math.min(100, Math.round(pct)));
+  }
+
+  clearConversation(): void {
+    this.messages.set([]);
+  }
+}
+
 === FILE: D:\datacatalog\frontend\src\app\features\catalog\components\inline-desc-editor\inline-desc-editor.component.css ===
 .inline-desc-editor {
   display: flex;
@@ -9564,6 +10547,75 @@ export interface BulkTagRequest {
   targets: BulkTagTarget[];
 }
 
+=== FILE: D:\datacatalog\frontend\src\app\features\catalog\services\ai-copilot.service.ts ===
+import { Injectable, inject } from '@angular/core';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { Observable } from 'rxjs';
+
+export interface AiHealthResponse {
+  available: boolean;
+  models: string[];
+  base_url: string;
+  configured_model: string;
+}
+
+export interface AiIndexResponse {
+  indexed: number;
+  skipped: number;
+  total: number;
+}
+
+export interface AiAskSource {
+  table_id: string;
+  database_name: string;
+  schema_name: string;
+  table_name: string;
+  relevance_score: number;
+}
+
+export interface AiAskResponse {
+  answer: string;
+  sources: AiAskSource[];
+  model: string;
+}
+
+export interface AiAskRequest {
+  question: string;
+  database?: string;
+  top_k?: number;
+}
+
+@Injectable({
+  providedIn: 'root',
+})
+export class AiCopilotService {
+  private readonly http = inject(HttpClient);
+  private readonly baseUrl = '/api/v1/ai';
+
+  getHealth(): Observable<AiHealthResponse> {
+    return this.http.get<AiHealthResponse>(`${this.baseUrl}/health`);
+  }
+
+  indexMetadata(connectionId?: string): Observable<AiIndexResponse> {
+    let params = new HttpParams();
+    if (connectionId && connectionId.trim()) {
+      params = params.set('connection_id', connectionId.trim());
+    }
+    return this.http.post<AiIndexResponse>(`${this.baseUrl}/index`, {}, { params });
+  }
+
+  ask(question: string, database?: string, topK = 6): Observable<AiAskResponse> {
+    const payload: AiAskRequest = {
+      question,
+      top_k: topK,
+    };
+    if (database && database.trim()) {
+      payload.database = database.trim();
+    }
+    return this.http.post<AiAskResponse>(`${this.baseUrl}/ask`, payload);
+  }
+}
+
 === FILE: D:\datacatalog\frontend\src\app\features\catalog\stores\catalog.store.ts ===
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
@@ -10240,6 +11292,27 @@ export class CatalogStore {
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
+}
+
+.btn-ai-copilot {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 15px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, #4f46e5, #7c3aed);
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 0.88rem;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(79, 70, 229, 0.25);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+}
+
+.btn-ai-copilot:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.35);
 }
 
 .search-input-wrapper {
@@ -11876,6 +12949,16 @@ export class CatalogStore {
         <button class="btn btn-secondary" (click)="resetFilters()">
           ط¨ط§ط²ظ†ط´ط§ظ†غŒ ظپغŒظ„طھط±ظ‡ط§
         </button>
+
+        <button
+          type="button"
+          class="btn btn-ai-copilot"
+          (click)="showAiCopilot.set(true)"
+          title="ط¨ط§ط² ع©ط±ط¯ظ† ط¯ط³طھغŒط§ط± ظ‡ظˆط´ظ…ظ†ط¯ ظ…طھط§ط¯غŒطھط§ (AI Copilot)"
+        >
+          <i class="pi pi-sparkles"></i>
+          <span>ط¯ط³طھغŒط§ط± ظ‡ظˆط´ظ…ظ†ط¯ (AI)</span>
+        </button>
       </div>
 
       <!-- Advanced Filter Controls Bar -->
@@ -12974,6 +14057,13 @@ export class CatalogStore {
   </aside>
 }
 
+<!-- AI Metadata Copilot Drawer -->
+<app-ai-copilot-drawer
+  [(visible)]="showAiCopilot"
+  [defaultDatabase]="selectedDatabase"
+  (selectTable)="onCopilotSelectTable($event)"
+></app-ai-copilot-drawer>
+
 <!-- TOAST -->
 @if (toastMessage()) {
   <div class="toast-container">
@@ -13018,6 +14108,7 @@ import { InlineDescEditorComponent } from './components/inline-desc-editor/inlin
 import { DriftBannerComponent } from '../drift/drift-banner.component';
 import { DriftResolutionDialogComponent } from '../drift/drift-resolution-dialog.component';
 import { TableStatisticsChartComponent } from './table-statistics-chart.component';
+import { AiCopilotDrawerComponent } from './components/ai-copilot-drawer/ai-copilot-drawer.component';
 import { HasPermissionDirective } from '../../core/directives/has-permission.directive';
 import { RbacService } from '../../core/auth/rbac.service';
 import { SyncJobService } from '../../core/services/sync-job.service';
@@ -13035,6 +14126,7 @@ import { ActivatedRoute, RouterModule } from '@angular/router';
     DriftBannerComponent,
     DriftResolutionDialogComponent,
     TableStatisticsChartComponent,
+    AiCopilotDrawerComponent,
     HasPermissionDirective,
   ],
   templateUrl: './catalog-explorer.component.html',
@@ -13137,6 +14229,7 @@ export class CatalogExplorerComponent implements OnInit {
   isGeneratingAi = signal<boolean>(false);
   tableHistory = signal<ChangeLogItem[]>([]);
   showDriftResolution = signal<boolean>(false);
+  readonly showAiCopilot = signal<boolean>(false);
 
   // Table Inspector Indexes (filtered specifically for selectedTable().id)
   readonly tableSpecificIndexes = signal<CatalogObjectItem[] | null>(null);
@@ -13169,6 +14262,11 @@ export class CatalogExplorerComponent implements OnInit {
     if (tid) {
       this.inspectTable(tid);
     }
+  }
+
+  onCopilotSelectTable(tableId: string): void {
+    this.showAiCopilot.set(false);
+    void this.inspectTable(tableId);
   }
 
   // Toast Notification

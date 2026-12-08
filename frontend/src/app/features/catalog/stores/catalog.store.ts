@@ -205,11 +205,14 @@ export class CatalogStore {
   }
 
   /**
-   * Approves AI-suggested description for a column.
+   * Approves AI-suggested description for a column (optionally specifying which suggestion was chosen).
    */
-  async approveAiColumnDescription(columnId: string): Promise<ColumnItem> {
+  async approveAiColumnDescription(columnId: string, selectedDescription?: string): Promise<ColumnItem> {
+    const body = selectedDescription?.trim()
+      ? { selected_description: selectedDescription.trim() }
+      : {};
     return firstValueFrom(
-      this.http.post<ColumnItem>(`/api/v1/columns/${columnId}/approve-ai-description`, {})
+      this.http.post<ColumnItem>(`/api/v1/columns/${columnId}/approve-ai-description`, body)
     );
   }
 

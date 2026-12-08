@@ -346,6 +346,27 @@
   gap: 10px;
 }
 
+.btn-ai-copilot {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 15px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, #4f46e5, #7c3aed);
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 0.88rem;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(79, 70, 229, 0.25);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+}
+
+.btn-ai-copilot:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.35);
+}
+
 .search-input-wrapper {
   position: relative;
   flex: 1 1 240px;
@@ -969,8 +990,62 @@
 }
 
 /* Columns Grid */
+.columns-ai-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  background-color: var(--slate-50);
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-md);
+  direction: rtl;
+}
+
+.columns-ai-toolbar-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: right;
+}
+
+.columns-ai-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--slate-800);
+}
+
+.columns-ai-subtitle {
+  font-size: 0.74rem;
+  color: var(--slate-500);
+}
+
+.columns-ai-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  background-color: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  color: #b91c1c;
+  font-size: 0.78rem;
+  direction: rtl;
+}
+
 .columns-grid-wrapper {
+  width: 100%;
   overflow-x: auto;
+  overflow-y: visible;
+  direction: rtl;
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-md);
 }
 
 .data-table {
@@ -979,17 +1054,214 @@
   font-size: 0.82rem;
 }
 
+.columns-data-table {
+  width: max-content;
+  min-width: 100%;
+  table-layout: auto;
+}
+
 .data-table th, .data-table td {
   padding: 10px 12px;
   border-bottom: 1px solid var(--slate-200);
   text-align: center;
-  vertical-align: middle;
+  vertical-align: top;
+  white-space: nowrap;
 }
 
 .data-table th {
   background-color: var(--slate-100);
   font-weight: 700;
   color: var(--slate-700);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.col-name-cell {
+  text-align: right !important;
+  min-width: 150px;
+}
+
+.col-source-desc-header,
+.col-source-desc-cell {
+  min-width: 210px;
+  max-width: 280px;
+  text-align: right !important;
+  white-space: normal !important;
+  word-break: break-word;
+}
+
+.col-ai-suggestions-header,
+.col-ai-suggestions-cell {
+  min-width: 290px;
+  max-width: 360px;
+  text-align: right !important;
+  white-space: normal !important;
+  word-break: break-word;
+}
+
+.col-manual-desc-header,
+.col-manual-desc-cell {
+  min-width: 270px;
+  max-width: 340px;
+  text-align: right !important;
+  white-space: normal !important;
+  word-break: break-word;
+}
+
+.source-desc-standalone {
+  font-size: 0.78rem;
+  line-height: 1.55;
+  color: var(--slate-700);
+  background-color: var(--slate-50);
+  border: 1px solid var(--slate-200);
+  border-radius: 6px;
+  padding: 6px 9px;
+}
+
+.source-desc-empty {
+  font-size: 0.74rem;
+  color: var(--slate-400);
+}
+
+.ai-suggestions-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ai-suggestions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ai-suggestion-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  background-color: #faf5ff;
+  border: 1px solid #e9d5ff;
+  border-radius: 6px;
+  color: #581c87;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  text-align: right;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ai-suggestion-option:hover:not(:disabled) {
+  background-color: #f3e8ff;
+  border-color: #c084fc;
+}
+
+.ai-suggestion-option.selected {
+  background-color: #ede9fe;
+  border-color: #7c3aed;
+  box-shadow: 0 0 0 1px rgba(124, 58, 237, 0.25);
+  font-weight: 600;
+}
+
+.ai-suggestion-option:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.ai-option-index {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background-color: #ddd6fe;
+  color: #5b21b6;
+  font-size: 0.68rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+}
+
+.ai-suggestion-option.selected .ai-option-index {
+  background-color: #7c3aed;
+  color: #fff;
+}
+
+.ai-option-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.ai-option-check {
+  flex-shrink: 0;
+  color: #6d28d9;
+  font-size: 0.85rem;
+  margin-top: 2px;
+}
+
+.ai-empty-hint {
+  font-size: 0.74rem;
+  color: var(--slate-400);
+}
+
+.manual-desc-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.manual-desc-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.desc-source-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.badge-ai-source {
+  background-color: #f3e8ff;
+  color: #6b21a8;
+  border: 1px solid #d8b4fe;
+}
+
+.badge-manual-source {
+  background-color: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.badge-empty-source {
+  background-color: var(--slate-100);
+  color: var(--slate-500);
+  border: 1px solid var(--slate-200);
+}
+
+.col-save-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.col-save-status.saving {
+  color: #6d28d9;
+}
+
+.col-save-status.saved {
+  color: #15803d;
 }
 
 .select-sm {
@@ -1018,14 +1290,8 @@
   font-size: 0.75rem;
 }
 
-.data-table th:last-child,
-.data-table td:last-child {
-  min-width: 320px;
-  text-align: right;
-}
-
 .dual-desc-container {
-  min-width: 320px;
+  min-width: 280px;
   text-align: right;
   display: flex;
   flex-direction: column;

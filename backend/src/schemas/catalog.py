@@ -60,6 +60,7 @@ class TableItem(BaseModel):
     approved_description: Optional[str] = None
     effective_description: Optional[str] = None
     ai_suggested_description: Optional[str] = None
+    ai_suggested_descriptions: List[str] = Field(default_factory=list)
     description_source: str = "SOURCE_DB"
     curated_by_id: Optional[uuid.UUID] = None
     curated_by_username: Optional[str] = None
@@ -97,6 +98,7 @@ class ColumnItem(BaseModel):
     approved_description: Optional[str] = None
     effective_description: Optional[str] = None
     ai_suggested_description: Optional[str] = None
+    ai_suggested_descriptions: List[str] = Field(default_factory=list)
     description_source: str = "SOURCE_DB"
     curated_by_id: Optional[uuid.UUID] = None
     curated_by_username: Optional[str] = None
@@ -122,6 +124,7 @@ class TableDetail(BaseModel):
     approved_description: Optional[str] = None
     effective_description: Optional[str] = None
     ai_suggested_description: Optional[str] = None
+    ai_suggested_descriptions: List[str] = Field(default_factory=list)
     description_source: str = "SOURCE_DB"
     curated_by_id: Optional[uuid.UUID] = None
     curated_by_username: Optional[str] = None
@@ -138,6 +141,12 @@ class DescriptionUpdateRequest(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     approved_description: str
+
+
+class ApproveAiDescriptionRequest(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    selected_description: Optional[str] = Field(default=None, max_length=10000)
 
 
 class TableOwnerUpdateRequest(BaseModel):

@@ -27,6 +27,7 @@ import { InlineDescEditorComponent } from './components/inline-desc-editor/inlin
 import { DriftBannerComponent } from '../drift/drift-banner.component';
 import { DriftResolutionDialogComponent } from '../drift/drift-resolution-dialog.component';
 import { TableStatisticsChartComponent } from './table-statistics-chart.component';
+import { AiCopilotDrawerComponent } from './components/ai-copilot-drawer/ai-copilot-drawer.component';
 import { HasPermissionDirective } from '../../core/directives/has-permission.directive';
 import { RbacService } from '../../core/auth/rbac.service';
 import { SyncJobService } from '../../core/services/sync-job.service';
@@ -44,6 +45,7 @@ import { ActivatedRoute, RouterModule } from '@angular/router';
     DriftBannerComponent,
     DriftResolutionDialogComponent,
     TableStatisticsChartComponent,
+    AiCopilotDrawerComponent,
     HasPermissionDirective,
   ],
   templateUrl: './catalog-explorer.component.html',
@@ -144,8 +146,13 @@ export class CatalogExplorerComponent implements OnInit {
   activeInspectorTab = signal<'columns' | 'metadata' | 'indexes' | 'history' | 'statistics'>('columns');
   isInspectorLoading = signal<boolean>(false);
   isGeneratingAi = signal<boolean>(false);
+  aiGenerationError = signal<string | null>(null);
+  savingColumnIds = signal<Set<string>>(new Set());
+  columnSaveErrors = signal<Record<string, string>>({});
+  columnSaveSuccessIds = signal<Set<string>>(new Set());
   tableHistory = signal<ChangeLogItem[]>([]);
   showDriftResolution = signal<boolean>(false);
+  readonly showAiCopilot = signal<boolean>(false);
 
   // Table Inspector Indexes (filtered specifically for selectedTable().id)
   readonly tableSpecificIndexes = signal<CatalogObjectItem[] | null>(null);
@@ -178,6 +185,11 @@ export class CatalogExplorerComponent implements OnInit {
     if (tid) {
       this.inspectTable(tid);
     }
+  }
+
+  onCopilotSelectTable(tableId: string): void {
+    this.showAiCopilot.set(false);
+    void this.inspectTable(tableId);
   }
 
   // Toast Notification
@@ -642,9 +654,79 @@ export class CatalogExplorerComponent implements OnInit {
   }
 
   // AI Suggestion Generation & Approvals
+  getColumnAiSuggestions(col: ColumnItem): string[] {
+    const multi = col.ai_suggested_descriptions
+      ?.map((item) => (item || '').trim())
+      .filter((item) => item.length > 0);
+    if (multi && multi.length > 0) {
+      return multi.slice(0, 3);
+    }
+    const single = (col.ai_suggested_description || '').trim();
+    return single ? [single] : [];
+  }
+
+  isColumnSuggestionSelected(col: ColumnItem, suggestion: string): boolean {
+    return (
+      col.description_source === 'AI_APPROVED' &&
+      (col.approved_description || '').trim() === suggestion.trim()
+    );
+  }
+
+  isSavingColumn(columnId: string): boolean {
+    return this.savingColumnIds().has(columnId);
+  }
+
+  getColumnSaveError(columnId: string): string | null {
+    return this.columnSaveErrors()[columnId] ?? null;
+  }
+
+  isColumnSavedRecently(columnId: string): boolean {
+    return this.columnSaveSuccessIds().has(columnId);
+  }
+
+  private setColumnSaving(columnId: string, saving: boolean): void {
+    this.savingColumnIds.update((prev) => {
+      const next = new Set(prev);
+      if (saving) {
+        next.add(columnId);
+      } else {
+        next.delete(columnId);
+      }
+      return next;
+    });
+  }
+
+  private setColumnError(columnId: string, message: string | null): void {
+    this.columnSaveErrors.update((prev) => {
+      const next = { ...prev };
+      if (message) {
+        next[columnId] = message;
+      } else {
+        delete next[columnId];
+      }
+      return next;
+    });
+  }
+
+  private markColumnSaved(columnId: string): void {
+    this.columnSaveSuccessIds.update((prev) => {
+      const next = new Set(prev);
+      next.add(columnId);
+      return next;
+    });
+    setTimeout(() => {
+      this.columnSaveSuccessIds.update((prev) => {
+        const next = new Set(prev);
+        next.delete(columnId);
+        return next;
+      });
+    }, 3000);
+  }
+
   async generateAiDescriptions(tableId: string): Promise<void> {
     if (this.isGeneratingAi()) return;
     this.isGeneratingAi.set(true);
+    this.aiGenerationError.set(null);
     try {
       const updated = await this.store.generateAiDescriptions(tableId);
       this.selectedTable.set(updated);
@@ -654,10 +736,10 @@ export class CatalogExplorerComponent implements OnInit {
       );
     } catch (err: any) {
       const detail = typeof err?.error?.detail === 'string' ? err.error.detail : '';
-      this.showToast(
-        detail || 'خطا در ارتباط با سرویس هوش مصنوعی (Ollama). لطفاً از اجرای سرویس Ollama اطمینان حاصل کنید.',
-        'error'
-      );
+      const msg =
+        detail || 'خطا در ارتباط با سرویس هوش مصنوعی (Ollama). لطفاً از اجرای سرویس Ollama اطمینان حاصل کنید.';
+      this.aiGenerationError.set(msg);
+      this.showToast(msg, 'error');
     } finally {
       this.isGeneratingAi.set(false);
     }
@@ -675,9 +757,12 @@ export class CatalogExplorerComponent implements OnInit {
     }
   }
 
-  async approveAiColumnDescription(col: ColumnItem): Promise<void> {
+  async approveAiColumnDescription(col: ColumnItem, selectedSuggestion?: string): Promise<void> {
+    if (this.isSavingColumn(col.id)) return;
+    this.setColumnSaving(col.id, true);
+    this.setColumnError(col.id, null);
     try {
-      const updated = await this.store.approveAiColumnDescription(col.id);
+      const updated = await this.store.approveAiColumnDescription(col.id, selectedSuggestion);
       this.selectedTable.update((curr) => {
         if (!curr) return null;
         return {
@@ -685,11 +770,17 @@ export class CatalogExplorerComponent implements OnInit {
           columns: curr.columns.map((c) => (c.id === col.id ? updated : c)),
         };
       });
+      this.markColumnSaved(col.id);
       const history = await this.store.getTableHistory(col.table_id);
       this.tableHistory.set(history);
       this.showToast(`پیشنهاد هوش مصنوعی برای ستون «${col.name}» تایید گردید`, 'success');
-    } catch {
-      this.showToast('خطا در تایید پیشنهاد هوش مصنوعی ستون', 'error');
+    } catch (err: any) {
+      const detail = typeof err?.error?.detail === 'string' ? err.error.detail : '';
+      const msg = detail || 'خطا در تایید پیشنهاد هوش مصنوعی ستون';
+      this.setColumnError(col.id, msg);
+      this.showToast(msg, 'error');
+    } finally {
+      this.setColumnSaving(col.id, false);
     }
   }
 
@@ -737,6 +828,9 @@ export class CatalogExplorerComponent implements OnInit {
 
   // Column Approved Description Editor
   async onSaveColumnDescription(col: ColumnItem, newDesc: string): Promise<void> {
+    if (this.isSavingColumn(col.id)) return;
+    this.setColumnSaving(col.id, true);
+    this.setColumnError(col.id, null);
     try {
       const updated = await this.store.updateColumnDescription(col.id, newDesc);
       this.selectedTable.update((curr) => {
@@ -746,11 +840,17 @@ export class CatalogExplorerComponent implements OnInit {
           columns: curr.columns.map((c) => (c.id === col.id ? updated : c)),
         };
       });
+      this.markColumnSaved(col.id);
       const history = await this.store.getTableHistory(col.table_id);
       this.tableHistory.set(history);
       this.showToast(`توضیحات فیلد ${col.name} ذخیره شد`, 'success');
-    } catch {
-      this.showToast('خطا در ذخیره توضیحات ستون', 'error');
+    } catch (err: any) {
+      const detail = typeof err?.error?.detail === 'string' ? err.error.detail : '';
+      const msg = detail || 'خطا در ذخیره توضیحات ستون';
+      this.setColumnError(col.id, msg);
+      this.showToast(msg, 'error');
+    } finally {
+      this.setColumnSaving(col.id, false);
     }
   }
 

@@ -227,6 +227,7 @@ describe('CatalogExplorerComponent (Phase 2 UI/UX Overhaul)', () => {
   });
 
   it('should start editing, save table owner, and update reactive state', async () => {
+    component.selectedTableId.set('table-1');
     component.selectedTable.set({
       id: 'tbl-123',
       schema_id: 'sch-1',
@@ -316,6 +317,7 @@ describe('CatalogExplorerComponent (Phase 2 UI/UX Overhaul)', () => {
   });
 
   it('should filter and display indexes specifically belonging to selectedTable().id in inspector', () => {
+    component.selectedTableId.set('table-1');
     component.selectedTable.set({
       id: 'tbl-target',
       name: 'customers',
@@ -385,6 +387,7 @@ describe('CatalogExplorerComponent (Phase 2 UI/UX Overhaul)', () => {
   });
 
   it('should render Collation column in columns table drawer and format text/non-text correctly', async () => {
+    component.selectedTableId.set('table-1');
     component.selectedTable.set({
       id: 'tbl-collate',
       schema_id: 's1',
@@ -547,6 +550,7 @@ describe('CatalogExplorerComponent (Phase 2 UI/UX Overhaul)', () => {
   });
 
   it('should display foreign key target table and column in Columns and Indexes tabs', async () => {
+    component.selectedTableId.set('table-1');
     component.selectedTable.set({
       id: 'tbl-fk',
       schema_id: 'sch-1',
@@ -733,5 +737,134 @@ describe('CatalogExplorerComponent (Phase 2 UI/UX Overhaul)', () => {
     expect(treePane.textContent).not.toContain('orders');
     expect(treePane.textContent).not.toContain('فاکتورها');
     expect(treePane.textContent).not.toContain('invoices');
+  });
+
+  it('should render independent source_description, AI suggestions column (2-3 clickable options), and manual entry column', async () => {
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const mockCol = {
+      id: 'col-1',
+      table_id: 'table-1',
+      name: 'customer_national_id',
+      ordinal_position: 1,
+      data_type: 'varchar',
+      raw_data_type: 'varchar(20)',
+      is_nullable: false,
+      is_primary_key: false,
+      is_foreign_key: false,
+      source_description: 'کد ملی مشتری از سیستم مبدا',
+      approved_description: null,
+      effective_description: 'کد ملی مشتری از سیستم مبدا',
+      ai_suggested_description: 'شناسه ملی یکتای مشتری',
+      ai_suggested_descriptions: [
+        'شناسه ملی یکتای مشتری',
+        'کد ملی ده‌رقمی دارنده حساب',
+        'شماره شناسایی ملی شخص حقیقی',
+      ],
+      description_source: 'SOURCE_DB',
+      classification_level: 'PII',
+      status: 'ACTIVE',
+    };
+
+    component.selectedTableId.set('table-1');
+    component.selectedTable.set({
+      id: 'table-1',
+      schema_id: 'schema-1',
+      schema_name: 'core',
+      database_name: 'prod_db',
+      name: 'users_table',
+      table_type: 'TABLE',
+      row_count_estimate: 100,
+      size_bytes: 1024,
+      source_description: 'جدول کاربران',
+      approved_description: null,
+      effective_description: 'جدول کاربران',
+      status: 'ACTIVE',
+      columns: [mockCol],
+      tags: [],
+    });
+    component.activeInspectorTab.set('columns');
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const headers = Array.from(compiled.querySelectorAll('.columns-data-table thead th')).map((th) =>
+      th.textContent?.trim()
+    );
+    expect(headers).toContain('توضیحات مبدا');
+    expect(headers.some((h) => h?.includes('پیشنهادهای دستیار هوش مصنوعی'))).toBe(true);
+    expect(headers).toContain('توضیحات نهایی / ورود دستی');
+
+    const sourceCell = compiled.querySelector('.col-source-desc-cell') as HTMLElement;
+    expect(sourceCell.textContent).toContain('کد ملی مشتری از سیستم مبدا');
+    expect(sourceCell.textContent).not.toContain('شناسه ملی یکتای مشتری');
+
+    const aiOptions = Array.from(
+      compiled.querySelectorAll('.col-ai-suggestions-cell .ai-suggestion-option')
+    ) as HTMLButtonElement[];
+    expect(aiOptions.length).toBe(3);
+    expect(aiOptions[1].textContent).toContain('کد ملی ده‌رقمی دارنده حساب');
+
+    const approveSpy = vi.spyOn(store, 'approveAiColumnDescription').mockResolvedValue({
+      ...mockCol,
+      approved_description: 'کد ملی ده‌رقمی دارنده حساب',
+      description_source: 'AI_APPROVED',
+    });
+    vi.spyOn(store, 'getTableHistory').mockResolvedValue([]);
+
+    aiOptions[1].click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(approveSpy).toHaveBeenCalledWith('col-1', 'کد ملی ده‌رقمی دارنده حساب');
+    expect(component.selectedTable()?.columns[0].approved_description).toBe('کد ملی ده‌رقمی دارنده حساب');
+    expect(component.selectedTable()?.columns[0].description_source).toBe('AI_APPROVED');
+    expect(component.selectedTable()?.columns[0].source_description).toBe('کد ملی مشتری از سیستم مبدا');
+
+    const manualSpy = vi.spyOn(store, 'updateColumnDescription').mockResolvedValue({
+      ...mockCol,
+      approved_description: 'توضیح دستی نهایی',
+      description_source: 'ADMIN_MANUAL',
+    });
+
+    await component.onSaveColumnDescription(component.selectedTable()!.columns[0], 'توضیح دستی نهایی');
+    fixture.detectChanges();
+
+    expect(manualSpy).toHaveBeenCalledWith('col-1', 'توضیح دستی نهایی');
+    expect(component.selectedTable()?.columns[0].description_source).toBe('ADMIN_MANUAL');
+  });
+
+  it('should trigger generateAiDescriptions for the selected table from columns tab toolbar', async () => {
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const updatedTable = {
+      id: 'table-99',
+      schema_id: 'schema-1',
+      schema_name: 'core',
+      database_name: 'prod_db',
+      name: 'orders',
+      table_type: 'TABLE',
+      row_count_estimate: 50,
+      size_bytes: 512,
+      status: 'ACTIVE',
+      columns: [],
+      tags: [],
+    };
+    component.selectedTableId.set('table-99');
+    component.selectedTable.set(updatedTable);
+    component.activeInspectorTab.set('columns');
+    fixture.detectChanges();
+
+    const genSpy = vi.spyOn(store, 'generateAiDescriptions').mockResolvedValue(updatedTable);
+    const compiled = fixture.nativeElement as HTMLElement;
+    const genBtn = compiled.querySelector('.columns-ai-toolbar .ai-generate-btn') as HTMLButtonElement;
+    expect(genBtn).toBeTruthy();
+
+    genBtn.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(genSpy).toHaveBeenCalledWith('table-99');
   });
 });

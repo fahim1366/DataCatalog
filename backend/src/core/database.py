@@ -1,5 +1,6 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+import logging
 import time
 from typing import Any, Dict
 
@@ -92,6 +93,62 @@ async def check_database_health() -> Dict[str, Any]:
     }
 
 
+logger = logging.getLogger(__name__)
+
+
 async def dispose_engine() -> None:
     """Disposes all connection pool sockets cleanly during application shutdown."""
     await engine.dispose()
+
+
+async def ensure_ai_embeddings_schema(target_engine: AsyncEngine) -> bool:
+    """
+    Safely initializes pgvector (when available) and creates the catalog_table_embeddings table.
+    Returns True if pgvector extension is active, False otherwise.
+    Never fails startup if pgvector OS extension is not installed.
+    """
+    from backend.src.models.ai_embeddings import CatalogTableEmbedding
+    from backend.src.models.base import Base
+
+    vector_enabled = False
+    async with target_engine.begin() as conn:
+        try:
+            async with conn.begin_nested():
+                await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector;"))
+        except Exception as exc:
+            logger.info("pgvector extension not available (falling back to JSONB embeddings): %s", exc)
+
+        await conn.run_sync(
+            lambda sync_conn: Base.metadata.create_all(
+                bind=sync_conn,
+                tables=[CatalogTableEmbedding.__table__],
+                checkfirst=True,
+            )
+        )
+
+        ext_res = await conn.execute(
+            text("SELECT 1 FROM pg_extension WHERE extname = 'vector';")
+        )
+        vector_enabled = ext_res.scalar_one_or_none() is not None
+
+        if vector_enabled:
+            try:
+                async with conn.begin_nested():
+                    await conn.execute(
+                        text("ALTER TABLE catalog_table_embeddings ADD COLUMN IF NOT EXISTS embedding_vec vector;")
+                    )
+            except Exception as exc:
+                logger.warning("Could not add embedding_vec column: %s", exc)
+
+            try:
+                async with conn.begin_nested():
+                    await conn.execute(
+                        text(
+                            "CREATE INDEX IF NOT EXISTS idx_catalog_table_embeddings_vec_hnsw "
+                            "ON catalog_table_embeddings USING hnsw (embedding_vec vector_cosine_ops);"
+                        )
+                    )
+            except Exception as exc:
+                logger.debug("Skipping HNSW index creation on untyped vector column: %s", exc)
+
+    return vector_enabled

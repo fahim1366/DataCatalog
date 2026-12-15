@@ -247,26 +247,34 @@ async def require_manage_schedules(
 ) -> UserContext:
     if user_ctx.is_superadmin:
         return user_ctx
-    deny_stmt = select(1).where(
-        user_rule_matches(user_ctx),
-        PermissionRule.action.in_([
-            PermissionAction.MANAGE_SCHEDULES,
-            PermissionAction.MANAGE_CONNECTIONS,
-        ]),
-        PermissionRule.effect == PermissionEffect.DENY,
+    deny_stmt = (
+        select(1)
+        .where(
+            user_rule_matches(user_ctx),
+            PermissionRule.action.in_([
+                PermissionAction.MANAGE_SCHEDULES,
+                PermissionAction.MANAGE_CONNECTIONS,
+            ]),
+            PermissionRule.effect == PermissionEffect.DENY,
+        )
+        .limit(1)
     )
     if (await db.execute(deny_stmt)).scalar_one_or_none() is not None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Forbidden: Access to manage schedules is explicitly denied.",
         )
-    allow_stmt = select(1).where(
-        user_rule_matches(user_ctx),
-        PermissionRule.action.in_([
-            PermissionAction.MANAGE_SCHEDULES,
-            PermissionAction.MANAGE_CONNECTIONS,
-        ]),
-        PermissionRule.effect == PermissionEffect.ALLOW,
+    allow_stmt = (
+        select(1)
+        .where(
+            user_rule_matches(user_ctx),
+            PermissionRule.action.in_([
+                PermissionAction.MANAGE_SCHEDULES,
+                PermissionAction.MANAGE_CONNECTIONS,
+            ]),
+            PermissionRule.effect == PermissionEffect.ALLOW,
+        )
+        .limit(1)
     )
     if (await db.execute(allow_stmt)).scalar_one_or_none() is None:
         raise HTTPException(

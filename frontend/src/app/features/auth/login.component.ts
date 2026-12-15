@@ -8,7 +8,6 @@ import {
 import { FormsModule } from "@angular/forms";
 import { Router } from "@angular/router";
 import { AuthService } from "../../core/auth/auth.service";
-import { environment } from "../../../environments/environment";
 
 @Component({
   selector: "app-login",
@@ -101,49 +100,6 @@ import { environment } from "../../../environments/environment";
             }
           </button>
         </form>
-
-        @if (showDemoAccess) {
-          <!-- Divider -->
-          <div class="divider">
-            <span>یا ورود سریع آزمایشی (Demo Access)</span>
-          </div>
-
-          <!-- 3 One-Click Demo Login Buttons -->
-          <div class="demo-buttons-grid">
-            <button
-              type="button"
-              class="btn-demo demo-admin"
-              (click)="loginWithDemo('admin', 'Admin#2026')"
-              [disabled]="isLoading()"
-            >
-              <div class="demo-role-badge">SuperAdmin</div>
-              <div class="demo-title">ورود به عنوان مدیر ارشد</div>
-              <div class="demo-desc mono-font">admin / Admin#2026</div>
-            </button>
-
-            <button
-              type="button"
-              class="btn-demo demo-steward"
-              (click)="loginWithDemo('steward', 'Steward#2026')"
-              [disabled]="isLoading()"
-            >
-              <div class="demo-role-badge">Data Steward</div>
-              <div class="demo-title">ورود به عنوان راهبر داده</div>
-              <div class="demo-desc mono-font">steward / Steward#2026</div>
-            </button>
-
-            <button
-              type="button"
-              class="btn-demo demo-analyst"
-              (click)="loginWithDemo('analyst', 'Analyst#2026')"
-              [disabled]="isLoading()"
-            >
-              <div class="demo-role-badge">Data Analyst</div>
-              <div class="demo-title">ورود به عنوان تحلیلگر داده</div>
-              <div class="demo-desc mono-font">analyst / Analyst#2026</div>
-            </button>
-          </div>
-        }
 
         <!-- Footer -->
         <div class="login-footer">
@@ -245,87 +201,6 @@ import { environment } from "../../../environments/environment";
         margin-top: 4px;
       }
 
-      .divider {
-        display: flex;
-        align-items: center;
-        text-align: center;
-        margin: 24px 0 18px 0;
-        color: #94a3b8;
-        font-size: 0.8rem;
-      }
-
-      .divider::before,
-      .divider::after {
-        content: "";
-        flex: 1;
-        border-bottom: 1px solid #e2e8f0;
-      }
-
-      .divider span {
-        padding: 0 12px;
-        font-weight: 500;
-      }
-
-      .demo-buttons-grid {
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-      }
-
-      .btn-demo {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 12px 16px;
-        border-radius: var(--radius-md);
-        border: 1px solid #e2e8f0;
-        background-color: #f8fafc;
-        cursor: pointer;
-        transition: all 0.2s ease;
-        text-align: right;
-      }
-
-      .btn-demo:hover:not(:disabled) {
-        border-color: #3b82f6;
-        background-color: #eff6ff;
-        transform: translateY(-1px);
-        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
-      }
-
-      .demo-role-badge {
-        font-size: 0.72rem;
-        font-weight: 700;
-        padding: 2px 8px;
-        border-radius: 9999px;
-        letter-spacing: 0.5px;
-      }
-
-      .demo-admin .demo-role-badge {
-        background: #fee2e2;
-        color: #991b1b;
-      }
-      .demo-steward .demo-role-badge {
-        background: #e0e7ff;
-        color: #3730a3;
-      }
-      .demo-analyst .demo-role-badge {
-        background: #dcfce7;
-        color: #166534;
-      }
-
-      .demo-title {
-        font-size: 0.88rem;
-        font-weight: 600;
-        color: #1e293b;
-        flex: 1;
-        margin: 0 12px;
-      }
-
-      .demo-desc {
-        font-size: 0.78rem;
-        color: #64748b;
-      }
-
       .login-footer {
         text-align: center;
         margin-top: 24px;
@@ -346,20 +221,9 @@ export class LoginComponent {
   readonly isLoading = signal<boolean>(false);
   readonly errorMessage = signal<string | null>(null);
 
-  get showDemoAccess(): boolean {
-    return !environment.production;
-  }
-
   onLogin(): void {
     if (!this.username || !this.password) return;
     this.executeAuth(this.username, this.password);
-  }
-
-  loginWithDemo(u: string, p: string): void {
-    if (!this.showDemoAccess) return;
-    this.username = u;
-    this.password = p;
-    this.executeAuth(u, p);
   }
 
   private executeAuth(username: string, pass: string): void {

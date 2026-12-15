@@ -21,6 +21,7 @@ import {
   PhysicalDatabaseNode,
   SearchHit,
   TableDetail,
+  mapTreeItemsToCategoryNodes,
 } from './models/catalog.models';
 import { InlineDescEditorComponent } from './components/inline-desc-editor/inline-desc-editor.component';
 import { DriftBannerComponent } from '../drift/drift-banner.component';
@@ -83,6 +84,8 @@ export class CatalogExplorerComponent implements OnInit {
   isSidebarExpanded = signal<boolean>(true);
   readonly expandedPhysicalNodeIds = signal<Set<string>>(new Set());
   readonly expandedCategoryNodeIds = signal<Set<string>>(new Set());
+  private readonly loadedCategoryNodeIds = new Set<string>();
+  private readonly loadingCategoryNodeIds = new Set<string>();
 
   // Filtered physical database tree based on search & filter criteria
   readonly filteredPhysicalTree = computed<PhysicalDatabaseNode[]>(() => {
@@ -350,7 +353,6 @@ export class CatalogExplorerComponent implements OnInit {
   } {
     const app = hit.approved_description?.trim();
     const src = hit.source_description?.trim();
-    const eff = hit.effective_description?.trim();
 
     if (app && src) {
       return {
@@ -365,9 +367,6 @@ export class CatalogExplorerComponent implements OnInit {
     }
     if (src) {
       return { primaryText: src, origin: 'source' };
-    }
-    if (eff) {
-      return { primaryText: eff, origin: 'source' };
     }
     return { primaryText: 'بدون توضیحات ثبت شده', origin: 'none' };
   }
@@ -432,6 +431,7 @@ export class CatalogExplorerComponent implements OnInit {
 
   async loadTrees(): Promise<void> {
     this.isTreeLoading.set(true);
+    this.loadedCategoryNodeIds.clear();
     try {
       const [phys, cat] = await Promise.all([
         this.store.getPhysicalTree(),
@@ -453,10 +453,118 @@ export class CatalogExplorerComponent implements OnInit {
 
   hasCategoryChildren(cat: CategoryTreeNode): boolean {
     return Boolean(
-      (cat.databases && cat.databases.length > 0) ||
+      cat.has_children ||
+        (cat.child_count && cat.child_count > 0) ||
+        (cat.databases && cat.databases.length > 0) ||
         (cat.tables && cat.tables.length > 0) ||
         (cat.children && cat.children.length > 0)
     );
+  }
+
+  private needsCategoryLoad(node: CategoryTreeNode): boolean {
+    return (
+      Boolean(node.has_children || (node.child_count && node.child_count > 0)) &&
+      !this.loadedCategoryNodeIds.has(node.id) &&
+      !this.loadingCategoryNodeIds.has(node.id) &&
+      (node.children?.length ?? 0) === 0 &&
+      (node.tables?.length ?? 0) === 0 &&
+      (node.databases?.length ?? 0) === 0
+    );
+  }
+
+  private findCategoryNode(nodes: CategoryTreeNode[], id: string): CategoryTreeNode | null {
+    for (const node of nodes) {
+      if (node.id === id) return node;
+      if (node.children?.length) {
+        const found = this.findCategoryNode(node.children, id);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  private updateCategoryNodeInTree(
+    nodes: CategoryTreeNode[],
+    id: string,
+    updater: (node: CategoryTreeNode) => CategoryTreeNode
+  ): CategoryTreeNode[] {
+    return nodes.map((node) => {
+      if (node.id === id) {
+        return updater(node);
+      }
+      if (node.children?.length) {
+        return {
+          ...node,
+          children: this.updateCategoryNodeInTree(node.children, id, updater),
+        };
+      }
+      return node;
+    });
+  }
+
+  private async loadCategoryNodeChildren(categoryId: string, expandChildCategories: boolean = false): Promise<void> {
+    if (this.loadedCategoryNodeIds.has(categoryId) || this.loadingCategoryNodeIds.has(categoryId)) {
+      return;
+    }
+    this.loadingCategoryNodeIds.add(categoryId);
+    try {
+      const [catRes, itemsRes] = await Promise.all([
+        this.store.getCategoryTreeChildren(categoryId, 'category'),
+        this.store.getCategoryTreeChildren(categoryId, 'items'),
+      ]);
+      const childCategories = mapTreeItemsToCategoryNodes(catRes.items || []);
+      const assignedDatabases: NonNullable<CategoryTreeNode['databases']> = [];
+      const assignedTables: CategoryTreeNode['tables'] = [];
+
+      for (const item of itemsRes.items || []) {
+        if (item.node_type === 'database') {
+          assignedDatabases.push({
+            id: item.id,
+            name: item.name,
+            database_name: item.metadata?.['database_name'] ?? item.name,
+            engine_type: item.metadata?.['engine_type'] ?? '',
+          });
+        } else if (item.node_type === 'table') {
+          assignedTables.push({
+            id: item.id,
+            name: item.name,
+            schema_name: item.metadata?.['schema_name'],
+            database_name: item.metadata?.['connection_name'],
+            row_count_estimate: item.metadata?.['row_count_estimate'],
+          });
+        }
+      }
+
+      this.loadedCategoryNodeIds.add(categoryId);
+      this.categoryTree.update((tree) =>
+        this.updateCategoryNodeInTree(tree, categoryId, (node) => ({
+          ...node,
+          children: childCategories,
+          databases: assignedDatabases,
+          tables: assignedTables,
+        }))
+      );
+
+      if (expandChildCategories && childCategories.length > 0) {
+        const toExpand = childCategories.filter((c) => this.hasCategoryChildren(c)).map((c) => c.id);
+        if (toExpand.length > 0) {
+          this.expandedCategoryNodeIds.update((prev) => {
+            const next = new Set(prev);
+            for (const cid of toExpand) next.add(cid);
+            return next;
+          });
+          await Promise.all(
+            childCategories
+              .filter((c) => this.needsCategoryLoad(c))
+              .map((c) => this.loadCategoryNodeChildren(c.id, true))
+          );
+        }
+      }
+    } catch {
+      // Handled gracefully
+    } finally {
+      this.loadingCategoryNodeIds.delete(categoryId);
+    }
   }
 
   isPhysicalNodeExpanded(id: string): boolean {
@@ -473,6 +581,12 @@ export class CatalogExplorerComponent implements OnInit {
 
   toggleCategoryNode(id: string, event?: Event): void {
     this.toggleNodeInSet(this.expandedCategoryNodeIds, id, event);
+    if (this.expandedCategoryNodeIds().has(id)) {
+      const node = this.findCategoryNode(this.categoryTree(), id);
+      if (node && this.needsCategoryLoad(node)) {
+        void this.loadCategoryNodeChildren(id);
+      }
+    }
   }
 
   expandAllTreeNodes(): void {
@@ -485,10 +599,14 @@ export class CatalogExplorerComponent implements OnInit {
     }
 
     const ids = new Set<string>();
+    const toLoad: string[] = [];
     const collect = (nodes: CategoryTreeNode[]) => {
       for (const node of nodes) {
         if (this.hasCategoryChildren(node)) {
           ids.add(node.id);
+          if (this.needsCategoryLoad(node)) {
+            toLoad.push(node.id);
+          }
         }
         if (node.children && node.children.length > 0) {
           collect(node.children);
@@ -497,6 +615,9 @@ export class CatalogExplorerComponent implements OnInit {
     };
     collect(this.categoryTree());
     this.expandedCategoryNodeIds.set(ids);
+    for (const id of toLoad) {
+      void this.loadCategoryNodeChildren(id, true);
+    }
   }
 
   collapseAllTreeNodes(): void {

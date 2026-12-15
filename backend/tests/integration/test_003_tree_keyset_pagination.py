@@ -216,3 +216,71 @@ async def test_category_tree_keyset_pagination_active_only_and_rbac(
             assert set(names) == {f"ct_a_{suffix}", f"ct_b_{suffix}"}
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_category_tree_includes_assigned_databases(
+    test_db_session: AsyncSession,
+) -> None:
+    suffix = uuid.uuid4().hex[:8]
+    user = User(
+        id=uuid.uuid4(),
+        username=f"tree_db_{suffix}",
+        email=f"tree_db_{suffix}@example.com",
+        hashed_password="x",
+        full_name="Cat DB Tree User",
+        is_superadmin=True,
+        status=UserStatus.ACTIVE,
+    )
+    cat = Category(id=uuid.uuid4(), name=f"cat_db_{suffix}", status="ACTIVE")
+    conn = DatabaseConnection(
+        id=uuid.uuid4(),
+        name=f"assigned_pg_{suffix}",
+        engine_type=DatabaseEngine.POSTGRESQL,
+        host="10.0.0.8",
+        port=5432,
+        database_name=f"analytics_{suffix}",
+        owner="owner",
+        kek_version=1,
+        encrypted_dek=b"dek",
+        encrypted_credentials=b"creds",
+        custom_params={},
+    )
+    test_db_session.add_all([user, cat, conn])
+    await test_db_session.flush()
+
+    test_db_session.add(
+        CategoryAssignment(category_id=cat.id, entity_type=EntityType.DATABASE, entity_id=conn.id)
+    )
+    await test_db_session.flush()
+
+    async def _override_db():
+        yield test_db_session
+
+    async def _override_user():
+        return UserContext(user=user, role_ids=[], is_superadmin=True, group_ids=[])
+
+    app.dependency_overrides[get_db_session] = _override_db
+    app.dependency_overrides[get_current_user] = _override_user
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            r_root = await client.get("/api/v1/categories/tree?limit=100")
+            assert r_root.status_code == 200
+            root_items = r_root.json()["items"]
+            cat_node = next((it for it in root_items if it["id"] == str(cat.id)), None)
+            assert cat_node is not None
+            assert cat_node["has_children"] is True
+            assert cat_node["metadata"]["assigned_databases_count"] == 1
+
+            r_items = await client.get(
+                f"/api/v1/categories/tree?node_type=items&parent_id={cat.id}&limit=50"
+            )
+            assert r_items.status_code == 200
+            items = r_items.json()["items"]
+            assert len(items) == 1
+            assert items[0]["node_type"] == "database"
+            assert items[0]["name"] == f"assigned_pg_{suffix}"
+            assert items[0]["metadata"]["engine_type"] == "POSTGRESQL"
+            assert items[0]["metadata"]["database_name"] == f"analytics_{suffix}"
+    finally:
+        app.dependency_overrides.clear()

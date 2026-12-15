@@ -242,6 +242,7 @@ export class CatalogStore {
               ...hit,
               approved_description: updated.approved_description,
               effective_description: updated.effective_description,
+              description_source: updated.description_source,
             }
           : hit
       )
@@ -385,6 +386,7 @@ export class CatalogStore {
       parent_id: item.parent_id ?? null,
       status: item.metadata?.['status'] ?? 'ACTIVE',
       assigned_tables_count: item.metadata?.['assigned_tables_count'] ?? 0,
+      assigned_databases_count: item.metadata?.['assigned_databases_count'] ?? 0,
       children_count: item.metadata?.['subcategories_count'] ?? item.child_count,
       has_children: item.has_children,
       child_count: item.child_count,

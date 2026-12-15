@@ -566,6 +566,7 @@ export class ScheduleManagementComponent implements OnInit {
   applyPreset(preset: CronPreset): void {
     this.scheduleForm.patchValue({
       cron_expression: preset.expression,
+      is_enabled: true,
     });
     this.currentCronExpression.set(preset.expression);
     this.scheduleForm.controls.cron_expression.markAsDirty();
@@ -588,7 +589,11 @@ export class ScheduleManagementComponent implements OnInit {
       next: (updated) => {
         this.currentSchedule.set(updated);
         this.isSavingSchedule.set(false);
-        this.showToast('تنظیمات زمان‌بندی با موفقیت ذخیره شد.', 'success');
+        if (updated.is_enabled) {
+          this.showToast('تنظیمات زمان‌بندی با موفقیت ذخیره شد و در صف پایش همگام‌سازی قرار گرفت.', 'success');
+        } else {
+          this.showToast('تنظیمات ذخیره شد، اما زمان‌بندی غیرفعال است و در صف اجرا قرار نمی‌گیرد.', 'success');
+        }
       },
       error: (err) => {
         this.isSavingSchedule.set(false);

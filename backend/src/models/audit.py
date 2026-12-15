@@ -2,24 +2,20 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING, Optional
+from typing import Optional
 
 from sqlalchemy import (
     DateTime,
     Enum,
-    ForeignKey,
     Index,
     String,
     text,
 )
 from sqlalchemy.dialects.postgresql import INET, JSONB, UUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.src.models.base import Base
 from backend.src.models.rbac import EntityType
-
-if TYPE_CHECKING:
-    from backend.src.models.identity import User
 
 
 class AuditLog(Base):
@@ -35,7 +31,6 @@ class AuditLog(Base):
     )
     actor_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
     actor_username: Mapped[str] = mapped_column(String(100), nullable=False)
@@ -53,10 +48,6 @@ class AuditLog(Base):
     )
     diff_jsonb: Mapped[dict] = mapped_column(
         JSONB, nullable=False, server_default=text("'{}'::jsonb")
-    )
-
-    actor: Mapped[Optional["User"]] = relationship(
-        "User", foreign_keys=[actor_id]
     )
 
     __table_args__ = (

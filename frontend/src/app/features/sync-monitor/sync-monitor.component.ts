@@ -13,6 +13,7 @@ import { FormsModule } from "@angular/forms";
 import { Subject, Subscription, timer } from "rxjs";
 import { switchMap, takeUntil } from "rxjs/operators";
 import {
+  ScheduledSyncItem,
   SyncJobListResponse,
   SyncJobQueueItem,
   SyncJobResponse,
@@ -71,6 +72,8 @@ export class SyncMonitorComponent implements OnInit, OnDestroy {
   readonly queuePageSize = signal<number>(5);
   readonly isExpeditingJobId = signal<string | null>(null);
   readonly isCancellingJobId = signal<string | null>(null);
+  readonly isTriggeringConnectionId = signal<string | null>(null);
+  readonly isDisablingScheduleId = signal<string | null>(null);
 
   readonly paginatedQueuedJobs = computed<SyncJobQueueItem[]>(() => {
     const all = this.queueStatus()?.queued_jobs ?? [];
@@ -389,6 +392,67 @@ export class SyncMonitorComponent implements OnInit, OnDestroy {
             : "خطا در ارسال همگام‌سازی دسته‌ای خارج از نوبت";
         this.errorMessage.set(msg);
         setTimeout(() => this.errorMessage.set(null), 6000);
+      },
+    });
+  }
+
+  onTriggerScheduledNow(item: ScheduledSyncItem): void {
+    this.isTriggeringConnectionId.set(item.connection_id);
+    this.errorMessage.set(null);
+    this.successMessage.set(null);
+
+    this.syncJobService.triggerSync(item.connection_id).subscribe({
+      next: () => {
+        this.isTriggeringConnectionId.set(null);
+        this.successMessage.set(
+          `همگام‌سازی فوری برای «${item.connection_name || 'پایگاه داده'}» در صف اجرا قرار گرفت.`,
+        );
+        this.fetchJobsOnce();
+        this.fetchQueueOnce();
+        setTimeout(() => this.successMessage.set(null), 5000);
+      },
+      error: (err: unknown) => {
+        this.isTriggeringConnectionId.set(null);
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "خطا در اجرای فوری همگام‌سازی";
+        this.errorMessage.set(msg);
+      },
+    });
+  }
+
+  onRemoveFromSchedule(item: ScheduledSyncItem): void {
+    this.isDisablingScheduleId.set(item.connection_id);
+    this.errorMessage.set(null);
+    this.successMessage.set(null);
+
+    this.syncJobService.disableSchedule(item.connection_id, item.cron_expression).subscribe({
+      next: () => {
+        this.isDisablingScheduleId.set(null);
+        this.queueStatus.update((prev) =>
+          prev
+            ? {
+                ...prev,
+                scheduled_jobs: (prev.scheduled_jobs ?? []).filter(
+                  (s) => s.connection_id !== item.connection_id,
+                ),
+              }
+            : prev,
+        );
+        this.successMessage.set(
+          `زمان‌بندی خودکار برای «${item.connection_name || 'پایگاه داده'}» غیرفعال شد و از صف حذف گردید.`,
+        );
+        this.fetchQueueOnce();
+        setTimeout(() => this.successMessage.set(null), 5000);
+      },
+      error: (err: unknown) => {
+        this.isDisablingScheduleId.set(null);
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "خطا در حذف از صف زمان‌بندی";
+        this.errorMessage.set(msg);
       },
     });
   }

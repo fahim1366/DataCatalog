@@ -1019,4 +1019,94 @@ describe('CatalogExplorerComponent (Phase 2 UI/UX Overhaul)', () => {
     await inspectPromise;
     expect(component.selectedTable()?.name).toBe('orders');
   });
+
+  it('should NOT display unapproved AI effective_description with source (مبدأ) tag in table description column', async () => {
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const hit: SearchHit = {
+      id: 'tbl-ai-only',
+      entity_type: 'TABLE',
+      name: 'ai_only_table',
+      database_name: 'core_db',
+      schema_name: 'public',
+      source_description: null,
+      approved_description: null,
+      effective_description: 'پیشنهاد تایید نشده هوش مصنوعی',
+      status: 'ACTIVE',
+    };
+
+    const display = component.getDisplayDescription(hit);
+    expect(display.origin).toBe('none');
+    expect(display.primaryText).toBe('بدون توضیحات ثبت شده');
+    expect(display.primaryText).not.toContain('پیشنهاد تایید نشده هوش مصنوعی');
+  });
+
+  it('should lazy-load assigned databases and tables when expanding a category node', async () => {
+    fixture.detectChanges();
+    await component.loadTrees();
+    component.isTreeLoading.set(false);
+
+    const getChildrenSpy = vi
+      .spyOn(store, 'getCategoryTreeChildren')
+      .mockImplementation(async (_parentId, nodeType) => {
+        if (nodeType === 'category') {
+          return { items: [], next_cursor: null, has_more: false };
+        }
+        return {
+          items: [
+            {
+              id: 'db-1',
+              node_type: 'database',
+              name: 'crm_prod_pg',
+              parent_id: 'cat-1',
+              has_children: false,
+              child_count: 0,
+              metadata: { database_name: 'crm', engine_type: 'POSTGRESQL' },
+            },
+            {
+              id: 'tbl-1',
+              node_type: 'table',
+              name: 'customers',
+              parent_id: 'cat-1',
+              has_children: false,
+              child_count: 0,
+              metadata: { schema_name: 'public', connection_name: 'crm_prod_pg' },
+            },
+          ],
+          next_cursor: null,
+          has_more: false,
+        };
+      });
+
+    component.categoryTree.set([
+      {
+        id: 'cat-1',
+        name: 'مشتریان',
+        has_children: true,
+        child_count: 2,
+        assigned_databases_count: 1,
+        assigned_tables_count: 1,
+        tables: [],
+        databases: [],
+        children: [],
+      },
+    ]);
+    component.activeTreeTab.set('category');
+    fixture.detectChanges();
+
+    const treePane = (fixture.nativeElement as HTMLElement).querySelector('.tree-pane') as HTMLElement;
+    const toggleBtn = treePane.querySelector('.node-cat .tree-toggle-btn') as HTMLButtonElement;
+    expect(toggleBtn).toBeTruthy();
+
+    toggleBtn.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(getChildrenSpy).toHaveBeenCalledWith('cat-1', 'category');
+    expect(getChildrenSpy).toHaveBeenCalledWith('cat-1', 'items');
+    expect(treePane.textContent).toContain('crm_prod_pg');
+    expect(treePane.textContent).toContain('POSTGRESQL');
+    expect(treePane.textContent).toContain('customers');
+  });
 });

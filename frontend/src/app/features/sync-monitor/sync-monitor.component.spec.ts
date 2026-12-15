@@ -342,4 +342,74 @@ describe('SyncMonitorComponent (T081)', () => {
     expect(page2Items.length).toBe(2);
     expect(component.paginatedQueuedJobs()[0].id).toBe('q-job-6');
   });
+
+  it('should render active scheduled syncs in queue card and allow immediate trigger', () => {
+    const schedItem = {
+      id: 'sched-1',
+      connection_id: 'conn-1',
+      connection_name: 'Core_Postgres',
+      engine_type: 'POSTGRESQL',
+      cron_expression: '0 2 * * *',
+      is_enabled: true,
+      next_run_at: '2026-12-16T02:00:00Z',
+      last_run_at: null,
+      last_run_status: null,
+      circuit_state: 'CLOSED',
+    };
+
+    vi.spyOn(syncJobService, 'getQueueStatus').mockReturnValue(
+      of({
+        worker_online: true,
+        running_jobs: [],
+        queued_jobs: [],
+        scheduled_jobs: [schedItem],
+      })
+    );
+
+    const triggerSpy = vi.spyOn(syncJobService, 'triggerSync').mockReturnValue(
+      of({
+        id: 'job-triggered',
+        connection_id: 'conn-1',
+        status: 'QUEUED',
+        triggered_by: 'MANUAL',
+        tables_scanned: 0,
+        tables_created: 0,
+        tables_updated: 0,
+        tables_deleted: 0,
+        columns_scanned: 0,
+        changes_detected: 0,
+        created_at: '2026-12-15T09:00:00Z',
+      })
+    );
+
+    fixture.detectChanges();
+
+    expect(fixture.debugElement.query(By.css('.queue-empty-state'))).toBeNull();
+    const scheduledEls = fixture.debugElement.queryAll(By.css('.item-scheduled'));
+    expect(scheduledEls.length).toBe(1);
+    expect(scheduledEls[0].nativeElement.textContent).toContain('Core_Postgres');
+    expect(scheduledEls[0].nativeElement.textContent).toContain('0 2 * * *');
+
+    component.onTriggerScheduledNow(schedItem);
+    expect(triggerSpy).toHaveBeenCalledWith('conn-1');
+    expect(component.successMessage()).toContain('Core_Postgres');
+
+    const disableSpy = vi.spyOn(syncJobService, 'disableSchedule').mockReturnValue(of({}));
+    const removeBtn = scheduledEls[0].query(By.css('.btn-cancel-sm'));
+    expect(removeBtn).toBeTruthy();
+    expect(removeBtn.nativeElement.textContent).toContain('حذف از صف');
+
+    vi.spyOn(syncJobService, 'getQueueStatus').mockReturnValue(
+      of({
+        worker_online: true,
+        running_jobs: [],
+        queued_jobs: [],
+        scheduled_jobs: [],
+      })
+    );
+    component.onRemoveFromSchedule(schedItem);
+    expect(disableSpy).toHaveBeenCalledWith('conn-1', '0 2 * * *');
+    expect(component.queueStatus()?.scheduled_jobs?.length).toBe(0);
+    expect(component.successMessage()).toContain('غیرفعال شد');
+  });
 });

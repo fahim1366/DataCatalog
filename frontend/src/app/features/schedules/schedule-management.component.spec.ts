@@ -166,13 +166,15 @@ describe('ScheduleManagementComponent', () => {
     expect(component.totalFilteredDatabasesCount()).toBe(2);
   });
 
-  it('should update cron expression when preset chip is clicked', () => {
+  it('should update cron expression and enable schedule when preset chip is clicked', () => {
     setupInitialData();
+    component.scheduleForm.patchValue({ is_enabled: false });
 
     const preset = component.cronPresets[0]; // '0 */6 * * *'
     component.applyPreset(preset);
 
     expect(component.scheduleForm.controls.cron_expression.value).toBe('0 */6 * * *');
+    expect(component.scheduleForm.controls.is_enabled.value).toBe(true);
     expect(component.cronHumanPreview()).toContain('هر ۶ ساعت');
   });
 

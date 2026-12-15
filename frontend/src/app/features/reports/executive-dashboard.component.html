@@ -160,8 +160,8 @@
 
         @if (activeReportTreeTab() === 'categories') {
           <div class="report-tree-list">
-            @for (cat of categoryTree(); track cat.id) {
-              <div class="cat-tree-node">
+            <ng-template #categoryNodeTpl let-cat="cat" let-isSubcat="isSubcat">
+              <div class="cat-tree-node" [class.subcat-node]="isSubcat">
                 <div class="cat-node-header">
                   <button
                     type="button"
@@ -178,7 +178,9 @@
                       [indeterminate]="isCategoryIndeterminate(cat)"
                       (change)="toggleCategoryDatabases(cat)"
                     />
-                    <span class="cat-icon"><i class="pi pi-tag"></i></span>
+                    <span class="cat-icon">
+                      <i [class]="isSubcat ? 'pi pi-folder-open' : 'pi pi-tag'"></i>
+                    </span>
                     <span class="cat-title">{{ cat.name }}</span>
                     <span class="cat-count">({{ getCategoryDbCount(cat) }})</span>
                   </label>
@@ -207,48 +209,20 @@
                   @if (cat.children && cat.children.length > 0) {
                     <div class="cat-subcategories">
                       @for (subcat of cat.children; track subcat.id) {
-                        <div class="cat-tree-node subcat-node">
-                          <div class="cat-node-header">
-                            <button
-                              type="button"
-                              class="btn-expand-toggle"
-                              (click)="toggleCategoryExpand(subcat.id, $event)"
-                            >
-                              <i [class]="isCategoryExpanded(subcat.id) ? 'pi pi-chevron-down' : 'pi pi-chevron-left'"></i>
-                            </button>
-                            <label class="cat-node-label">
-                              <input
-                                type="checkbox"
-                                [checked]="isCategorySelected(subcat)"
-                                [indeterminate]="isCategoryIndeterminate(subcat)"
-                                (change)="toggleCategoryDatabases(subcat)"
-                              />
-                              <span class="cat-icon"><i class="pi pi-folder-open"></i></span>
-                              <span class="cat-title">{{ subcat.name }}</span>
-                              <span class="cat-count">({{ getCategoryDbCount(subcat) }})</span>
-                            </label>
-                          </div>
-                          @if (isCategoryExpanded(subcat.id) && getCategoryDatabases(subcat).length > 0) {
-                            <div class="cat-children-list">
-                              @for (sdb of getCategoryDatabases(subcat); track sdb.id) {
-                                <label class="report-tree-node child-node">
-                                  <input
-                                    type="checkbox"
-                                    [checked]="isDatabaseSelected(sdb.id)"
-                                    (change)="toggleDatabaseFilter(sdb.id)"
-                                  />
-                                  <span class="db-icon"><i class="pi pi-database"></i></span>
-                                  <span class="db-label mono-font">{{ sdb.name }}</span>
-                                </label>
-                              }
-                            </div>
-                          }
-                        </div>
+                        <ng-container
+                          *ngTemplateOutlet="categoryNodeTpl; context: { cat: subcat, isSubcat: true }"
+                        />
                       }
                     </div>
                   }
                 }
               </div>
+            </ng-template>
+
+            @for (cat of categoryTree(); track cat.id) {
+              <ng-container
+                *ngTemplateOutlet="categoryNodeTpl; context: { cat: cat, isSubcat: false }"
+              />
             } @empty {
               <div class="tree-empty-text">دسته‌بندی موضوعی یافت نشد.</div>
             }

@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Literal, Optional
 import uuid
 from pydantic import BaseModel, ConfigDict, Field
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import delete, func, or_, select, tuple_
+from sqlalchemy import delete, exists, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.src.api.dependencies.rbac import (
@@ -203,7 +203,34 @@ async def get_category_tree(
                 )
             )
             tbl_cnt = int((await db.execute(tbl_cnt_stmt)).scalar_one() or 0)
-            total_children = sub_cnt + tbl_cnt
+            db_cnt_stmt = (
+                select(func.count(DatabaseConnection.id))
+                .join(
+                    CategoryAssignment,
+                    (CategoryAssignment.entity_id == DatabaseConnection.id)
+                    & (CategoryAssignment.entity_type == EntityType.DATABASE),
+                )
+                .where(
+                    CategoryAssignment.category_id == c.id,
+                    DatabaseConnection.is_active == True,
+                )
+            )
+            if not user_ctx.is_superadmin:
+                auth_tbl_exists = exists(
+                    rbac_filter(
+                        select(1)
+                        .select_from(CatalogTable)
+                        .join(DatabaseSchema, DatabaseSchema.id == CatalogTable.schema_id)
+                        .where(
+                            DatabaseSchema.connection_id == DatabaseConnection.id,
+                            DatabaseSchema.status != LifecycleStatus.DELETED,
+                            CatalogTable.status != LifecycleStatus.DELETED,
+                        )
+                    )
+                )
+                db_cnt_stmt = db_cnt_stmt.where(auth_tbl_exists)
+            db_cnt = int((await db.execute(db_cnt_stmt)).scalar_one() or 0)
+            total_children = sub_cnt + db_cnt + tbl_cnt
             items.append(
                 TreeNodeItem(
                     id=c.id,
@@ -216,6 +243,7 @@ async def get_category_tree(
                         "status": c.status or "ACTIVE",
                         "description": c.description,
                         "subcategories_count": sub_cnt,
+                        "assigned_databases_count": db_cnt,
                         "assigned_tables_count": tbl_cnt,
                     },
                 )
@@ -226,6 +254,42 @@ async def get_category_tree(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="شناسه دسته‌بندی والد (parent_id) برای دریافت اقلام الزامی است.",
             )
+        db_stmt = (
+            select(
+                DatabaseConnection.id,
+                DatabaseConnection.name,
+                DatabaseConnection.database_name,
+                DatabaseConnection.engine_type,
+            )
+            .join(
+                CategoryAssignment,
+                (CategoryAssignment.entity_id == DatabaseConnection.id)
+                & (CategoryAssignment.entity_type == EntityType.DATABASE),
+            )
+            .where(
+                CategoryAssignment.category_id == parent_id,
+                DatabaseConnection.is_active == True,
+            )
+        )
+        if not user_ctx.is_superadmin:
+            auth_tbl_exists = exists(
+                rbac_filter(
+                    select(1)
+                    .select_from(CatalogTable)
+                    .join(DatabaseSchema, DatabaseSchema.id == CatalogTable.schema_id)
+                    .where(
+                        DatabaseSchema.connection_id == DatabaseConnection.id,
+                        DatabaseSchema.status != LifecycleStatus.DELETED,
+                        CatalogTable.status != LifecycleStatus.DELETED,
+                    )
+                )
+            )
+            db_stmt = db_stmt.where(auth_tbl_exists)
+        if cursor_pair is not None:
+            db_stmt = db_stmt.where(tuple_(DatabaseConnection.name, DatabaseConnection.id) > cursor_pair)
+        db_stmt = db_stmt.order_by(DatabaseConnection.name.asc(), DatabaseConnection.id.asc()).limit(limit + 1)
+        db_rows = (await db.execute(db_stmt)).all()
+
         tbl_stmt = (
             select(
                 CatalogTable.id,
@@ -250,12 +314,26 @@ async def get_category_tree(
         if cursor_pair is not None:
             tbl_stmt = tbl_stmt.where(tuple_(CatalogTable.name, CatalogTable.id) > cursor_pair)
         tbl_stmt = tbl_stmt.order_by(CatalogTable.name.asc(), CatalogTable.id.asc()).limit(limit + 1)
-        rows = (await db.execute(tbl_stmt)).all()
-        has_more = len(rows) > limit
-        page_rows = rows[:limit]
+        tbl_rows = (await db.execute(tbl_stmt)).all()
 
-        for tid, tname, trows, sname, dbname in page_rows:
-            items.append(
+        combined_items: List[TreeNodeItem] = []
+        for did, dname, db_actual_name, engine_type in db_rows:
+            combined_items.append(
+                TreeNodeItem(
+                    id=did,
+                    node_type="database",
+                    name=dname,
+                    parent_id=parent_id,
+                    has_children=False,
+                    child_count=0,
+                    metadata={
+                        "database_name": db_actual_name,
+                        "engine_type": engine_type.value if hasattr(engine_type, "value") else str(engine_type),
+                    },
+                )
+            )
+        for tid, tname, trows, sname, dbname in tbl_rows:
+            combined_items.append(
                 TreeNodeItem(
                     id=tid,
                     node_type="table",
@@ -270,6 +348,10 @@ async def get_category_tree(
                     },
                 )
             )
+
+        combined_items.sort(key=lambda item: (item.name, item.id))
+        has_more = len(combined_items) > limit
+        items = combined_items[:limit]
 
     next_cursor = _encode_tree_cursor(items[-1].name, items[-1].id) if has_more and items else None
     return PaginatedTreeResponse(items=items, next_cursor=next_cursor, has_more=has_more)

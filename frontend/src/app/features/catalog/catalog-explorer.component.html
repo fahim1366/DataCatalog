@@ -210,6 +210,9 @@
           }
           <span class="node-icon"><i class="pi pi-tag"></i></span>
           <span class="node-label">{{ cat.name }}</span>
+          @if (cat.assigned_databases_count || (cat.databases && cat.databases.length)) {
+            <span class="node-count-badge">{{ cat.assigned_databases_count || cat.databases?.length || 0 }} دیتابیس</span>
+          }
           @if (cat.assigned_tables_count || (cat.tables && cat.tables.length)) {
             <span class="node-count-badge">{{ cat.assigned_tables_count || cat.tables?.length || 0 }} جدول</span>
           }

@@ -8,7 +8,6 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { PaginatedTreeResponse, unwrapCategoryTreeResponse } from '../catalog/models/catalog.models';
 import { RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { ReportService } from './services/report.service';
@@ -108,9 +107,9 @@ export class ExecutiveDashboardComponent implements OnInit {
       error: () => {},
     });
 
-    this.http.get<PaginatedTreeResponse | any[]>('/api/v1/categories/tree').subscribe({
+    this.http.get<any[]>('/api/v1/categories').subscribe({
       next: (res) => {
-        const cats = unwrapCategoryTreeResponse(res);
+        const cats = this.buildCategoryTree(res || []);
         this.categoryTree.set(cats);
         // Expand top-level categories by default
         const topIds = new Set<string>(cats.map((c) => c.id));
@@ -118,6 +117,40 @@ export class ExecutiveDashboardComponent implements OnInit {
       },
       error: () => {},
     });
+  }
+
+  private buildCategoryTree(flatCategories: any[]): any[] {
+    const active = flatCategories.filter((c) => !c.status || c.status === 'ACTIVE');
+    const nodeMap = new Map<string, any>();
+
+    for (const c of active) {
+      nodeMap.set(c.id, {
+        ...c,
+        databases: Array.isArray(c.databases) ? c.databases : [],
+        children: [],
+      });
+    }
+
+    const roots: any[] = [];
+    for (const node of nodeMap.values()) {
+      if (node.parent_id && nodeMap.has(node.parent_id)) {
+        nodeMap.get(node.parent_id).children.push(node);
+      } else {
+        roots.push(node);
+      }
+    }
+
+    const sortNodes = (nodes: any[]) => {
+      nodes.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+      for (const n of nodes) {
+        if (n.children && n.children.length > 0) {
+          sortNodes(n.children);
+        }
+      }
+    };
+    sortNodes(roots);
+
+    return roots;
   }
 
   loadDatabases(): void {

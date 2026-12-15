@@ -457,6 +457,20 @@ async def get_role_permission_rules(
 
     stmt = select(PermissionRule).where(PermissionRule.role_id == role_id).order_by(PermissionRule.created_at.desc())
     rules = (await db.execute(stmt)).scalars().all()
+    if not rules and role.is_system_role and role.name == "SuperAdmin":
+        return [
+            {
+                "id": uuid.uuid5(role.id, action.value),
+                "role_id": role.id,
+                "resource_type": ResourceType.GLOBAL.value,
+                "resource_id": None,
+                "action": action.value,
+                "effect": PermissionEffect.ALLOW.value,
+                "created_at": role.created_at,
+            }
+            for action in PermissionAction
+        ]
+
     return [
         {
             "id": r.id,

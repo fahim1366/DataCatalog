@@ -1,6 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { By } from '@angular/platform-browser';
 import { of, throwError } from 'rxjs';
@@ -480,6 +480,38 @@ describe('Executive Governance Reporting Dashboard (T044: Apache ECharts Executi
       const checkbox = fixture.debugElement.query(By.css('[data-testid="exclude-low-row-checkbox"]'));
       expect(checkbox).toBeTruthy();
       expect(checkbox.nativeElement.checked).toBe(true);
+    });
+
+    it('should build multi-level category tree from /api/v1/categories and render assigned databases in categories tab', async () => {
+      const httpMock = TestBed.inject(HttpTestingController);
+      fixture.detectChanges();
+
+      const connReq = httpMock.expectOne('/api/v1/connections');
+      connReq.flush([
+        { id: 'db-root', name: 'root_db', engine_type: 'POSTGRESQL', category_id: 'cat-root-leaf' },
+        { id: 'db-sub', name: 'sub_db', engine_type: 'MYSQL', category_id: 'cat-leaf' },
+      ]);
+
+      const catReq = httpMock.expectOne('/api/v1/categories');
+      catReq.flush([
+        { id: 'cat-root', name: 'حوزه مالی', parent_id: null, status: 'ACTIVE' },
+        { id: 'cat-sub', name: 'خزانه', parent_id: 'cat-root', status: 'ACTIVE' },
+        { id: 'cat-leaf', name: 'تراکنش‌ها', parent_id: 'cat-sub', status: 'ACTIVE' },
+        { id: 'cat-root-leaf', name: 'عمومی', parent_id: null, status: 'ACTIVE' },
+      ]);
+
+      await fixture.whenStable();
+
+      component.activeReportTreeTab.set('categories');
+      component.expandedCategoryIds.set(new Set(['cat-root', 'cat-sub', 'cat-leaf', 'cat-root-leaf']));
+      fixture.detectChanges();
+
+      const compiled = fixture.nativeElement as HTMLElement;
+      expect(compiled.textContent).toContain('حوزه مالی');
+      expect(compiled.textContent).toContain('خزانه');
+      expect(compiled.textContent).toContain('تراکنش‌ها');
+      expect(compiled.textContent).toContain('sub_db');
+      expect(compiled.textContent).toContain('root_db');
     });
   });
 });

@@ -43,10 +43,24 @@ export interface SyncJobQueueItem extends SyncJobResponse {
   estimated_wait_seconds?: number | null;
 }
 
+export interface ScheduledSyncItem {
+  id: string;
+  connection_id: string;
+  connection_name?: string | null;
+  engine_type?: string | null;
+  cron_expression: string;
+  is_enabled: boolean;
+  next_run_at?: string | null;
+  last_run_at?: string | null;
+  last_run_status?: string | null;
+  circuit_state: string;
+}
+
 export interface SyncQueueStatusResponse {
   worker_online: boolean;
   running_jobs: SyncJobQueueItem[];
   queued_jobs: SyncJobQueueItem[];
+  scheduled_jobs?: ScheduledSyncItem[];
 }
 
 export interface BatchExpediteResponse {
@@ -209,6 +223,16 @@ export class SyncJobService {
       `${this.syncJobsUrl}/batch-expedite`,
       { connection_ids: connectionIds }
     ).pipe(tap(() => this._syncTriggered$.next()));
+  }
+
+  /**
+   * Disables the recurring sync schedule for a connection so it leaves the active schedule queue.
+   */
+  disableSchedule(connectionId: string, cronExpression: string): Observable<unknown> {
+    return this.http.put(`${this.connectionsUrl}/${connectionId}/schedule`, {
+      cron_expression: cronExpression,
+      is_enabled: false,
+    });
   }
 
   /**

@@ -103,12 +103,16 @@
             <i class="pi pi-list"></i>
             {{ queueStatus()?.queued_jobs?.length || 0 }} در صف نوبت
           </span>
+          <span class="counter-pill counter-scheduled">
+            <i class="pi pi-calendar"></i>
+            {{ queueStatus()?.scheduled_jobs?.length || 0 }} زمان‌بندی فعال
+          </span>
         </div>
       </div>
     </div>
 
     <div class="queue-card-body">
-      @if (!queueStatus() || (queueStatus()?.running_jobs?.length === 0 && queueStatus()?.queued_jobs?.length === 0)) {
+      @if (!queueStatus() || (queueStatus()?.running_jobs?.length === 0 && queueStatus()?.queued_jobs?.length === 0 && (queueStatus()?.scheduled_jobs?.length || 0) === 0)) {
         <div class="queue-empty-state">
           <i class="pi pi-check-circle empty-icon"></i>
           <span class="empty-text">صف پردازش خلوت است — در حال حاضر هیچ کاری در صف انتظار یا در حال اجرا نیست.</span>
@@ -231,6 +235,69 @@
               (pageChange)="queueCurrentPage.set($event)"
               (pageSizeChange)="onQueuePageSizeChange($event)"
             ></app-pagination>
+          </div>
+        }
+
+        <!-- Active Scheduled Syncs Section -->
+        @if ((queueStatus()?.scheduled_jobs?.length || 0) > 0) {
+          <div class="queue-section">
+            <div class="section-label scheduled-label">
+              <i class="pi pi-calendar"></i>
+              <span>زمان‌بندی‌های فعال در انتظار سررسید (SCHEDULED)</span>
+            </div>
+
+            <div class="queue-items-grid">
+              @for (sched of queueStatus()!.scheduled_jobs!; track sched.id) {
+                <div class="queue-job-item item-scheduled">
+                  <div class="job-item-main">
+                    <div class="job-conn-row">
+                      <span class="job-db-icon"><i class="pi pi-database"></i></span>
+                      <strong class="job-conn-name">{{ sched.connection_name || 'پایگاه داده' }}</strong>
+                      @if (sched.engine_type) {
+                        <span class="engine-pill">{{ sched.engine_type }}</span>
+                      }
+                      <span class="badge badge-status-scheduled">زمان‌بندی فعال</span>
+                      <span class="cron-pill mono-font" title="الگوی کرون">{{ sched.cron_expression }}</span>
+                    </div>
+                    <div class="job-meta-row">
+                      <span>
+                        اجرای بعدی:
+                        {{ sched.next_run_at ? formatPersianDate(sched.next_run_at) : 'در حال محاسبه...' }}
+                      </span>
+                      @if (sched.last_run_at) {
+                        <span>آخرین اجرا: {{ formatPersianDate(sched.last_run_at) }}</span>
+                      }
+                      @if (sched.last_run_status) {
+                        <span>وضعیت قبلی: {{ sched.last_run_status }}</span>
+                      }
+                    </div>
+                  </div>
+                  <div class="job-item-actions">
+                    <button
+                      type="button"
+                      class="btn-action btn-expedite-sm"
+                      (click)="onTriggerScheduledNow(sched)"
+                      [disabled]="isTriggeringConnectionId() === sched.connection_id || isDisablingScheduleId() === sched.connection_id"
+                      title="ارسال فوری به صف اجرا بدون انتظار تا سررسید کرون"
+                    >
+                      <i class="pi pi-bolt"></i>
+                      <span>{{ isTriggeringConnectionId() === sched.connection_id ? 'در حال ارسال...' : 'اجرای فوری' }}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      class="btn-action btn-cancel-sm"
+                      (click)="onRemoveFromSchedule(sched)"
+                      [disabled]="isDisablingScheduleId() === sched.connection_id || isTriggeringConnectionId() === sched.connection_id"
+                      title="غیرفعال‌سازی الگوی زمان‌بندی و حذف از صف انتظار"
+                    >
+                      <i class="pi pi-times"></i>
+                      <span>{{ isDisablingScheduleId() === sched.connection_id ? 'در حال حذف...' : 'حذف از صف' }}</span>
+                    </button>
+                  </div>
+                </div>
+              }
+            </div>
           </div>
         }
       }

@@ -205,14 +205,31 @@ export class RoleManagementComponent implements OnInit {
     this.formEnglishName.set(role.name);
     this.formPersianName.set(role.description || role.name);
 
+    this.roleSelectedActions.set(new Set());
+
     // Load permissions for this role
     this.roleService.getRolePermissions(role.id).subscribe({
       next: (rules) => {
-        const actions = new Set<string>();
-        rules.forEach((r) => actions.add(r.action));
-        this.roleSelectedActions.set(actions);
+        if (this.selectedRole()?.id !== role.id) return;
+        const allowedActions = new Set<string>();
+        const globalDeniedActions = new Set<string>();
+        for (const r of rules) {
+          if (r.effect === "ALLOW") {
+            allowedActions.add(r.action);
+          } else if (r.effect === "DENY" && r.resource_type === "GLOBAL") {
+            globalDeniedActions.add(r.action);
+          }
+        }
+        for (const denied of globalDeniedActions) {
+          allowedActions.delete(denied);
+        }
+        this.roleSelectedActions.set(allowedActions);
       },
-      error: () => this.roleSelectedActions.set(new Set()),
+      error: () => {
+        if (this.selectedRole()?.id === role.id) {
+          this.roleSelectedActions.set(new Set());
+        }
+      },
     });
 
     // Load users for this role
@@ -354,12 +371,13 @@ export class RoleManagementComponent implements OnInit {
         )
         .subscribe({
           next: (created) => {
+            this.isCreateMode.set(false);
             this.isEditMode.set(false);
             this.showSuccess(
               `نقش سازمانی «${persianName}» با موفقیت ثبت شد.`,
             );
-            this.loadRoles();
             this.selectRole(created);
+            this.loadRoles();
           },
           error: (err) => {
             this.showError(err?.error?.detail || "خطا در ثبت نقش جدید.");

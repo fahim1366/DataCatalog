@@ -17,6 +17,7 @@ from backend.src.models.catalog import (
 from backend.src.models.identity import Group, GroupRole, User, UserGroup, UserRole, UserStatus
 from backend.src.models.rbac import (
     CategoryAssignment,
+    CategoryClosure,
     EntityType,
     PermissionAction,
     PermissionEffect,
@@ -63,6 +64,37 @@ def user_rule_matches(user_ctx: UserContext):
     return or_(*conditions)
 
 
+async def load_user_context(db: AsyncSession, user_id: uuid.UUID) -> Optional[UserContext]:
+    """Loads active User and resolves direct roles, active groups, and group roles into a UserContext."""
+    user = await db.get(User, user_id)
+    if not user or user.status != UserStatus.ACTIVE:
+        return None
+
+    roles_stmt = select(UserRole.role_id).where(UserRole.user_id == user.id)
+    direct_role_ids = list((await db.execute(roles_stmt)).scalars().all())
+
+    groups_stmt = (
+        select(UserGroup.group_id)
+        .join(Group, Group.id == UserGroup.group_id)
+        .where(UserGroup.user_id == user.id, Group.is_active == True)
+    )
+    group_ids = list((await db.execute(groups_stmt)).scalars().all())
+
+    group_role_ids: List[uuid.UUID] = []
+    if group_ids:
+        group_roles_stmt = select(GroupRole.role_id).where(GroupRole.group_id.in_(group_ids))
+        group_role_ids = list((await db.execute(group_roles_stmt)).scalars().all())
+
+    all_role_ids = list(set(direct_role_ids + group_role_ids))
+    return UserContext(
+        user=user,
+        role_ids=all_role_ids,
+        is_superadmin=user.is_superadmin,
+        group_ids=group_ids,
+        direct_role_ids=direct_role_ids,
+    )
+
+
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Security(security),
     db: AsyncSession = Depends(get_db_session),
@@ -81,44 +113,14 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
 
-    user = await db.get(User, user_id)
-    if not user or user.status != UserStatus.ACTIVE:
+    user_ctx = await load_user_context(db, user_id)
+    if user_ctx is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or inactive",
             headers={"WWW-Authenticate": "Bearer"},
         )
-
-    # Fetch user's direct assigned role IDs
-    roles_stmt = select(UserRole.role_id).where(UserRole.user_id == user.id)
-    result = await db.execute(roles_stmt)
-    direct_role_ids = list(result.scalars().all())
-
-    # Fetch user's active group IDs
-    groups_stmt = (
-        select(UserGroup.group_id)
-        .join(Group, Group.id == UserGroup.group_id)
-        .where(UserGroup.user_id == user.id, Group.is_active == True)
-    )
-    group_res = await db.execute(groups_stmt)
-    group_ids = list(group_res.scalars().all())
-
-    # Fetch roles assigned to user's active groups
-    group_role_ids: List[uuid.UUID] = []
-    if group_ids:
-        group_roles_stmt = select(GroupRole.role_id).where(GroupRole.group_id.in_(group_ids))
-        group_roles_res = await db.execute(group_roles_stmt)
-        group_role_ids = list(group_roles_res.scalars().all())
-
-    all_role_ids = list(set(direct_role_ids + group_role_ids))
-
-    return UserContext(
-        user=user,
-        role_ids=all_role_ids,
-        is_superadmin=user.is_superadmin,
-        group_ids=group_ids,
-        direct_role_ids=direct_role_ids,
-    )
+    return user_ctx
 
 
 def build_table_rbac_filter(
@@ -133,8 +135,8 @@ def build_table_rbac_filter(
         # Superadmin bypasses RBAC filtering completely
         return lambda query: query
 
-    # 1. ALLOW Subquery: Inherited from GLOBAL, DATABASE, SCHEMA, direct TABLE, or CATEGORY
-    allow_subquery = exists(
+    # 1. ALLOW Subquery: Inherited from GLOBAL, DATABASE, SCHEMA, direct TABLE, or CATEGORY (via category_closure)
+    allow_direct = exists(
         select(1)
         .select_from(PermissionRule)
         .join(DatabaseSchema, DatabaseSchema.id == CatalogTable.schema_id)
@@ -156,36 +158,35 @@ def build_table_rbac_filter(
                     PermissionRule.resource_type == ResourceType.TABLE,
                     PermissionRule.resource_id == CatalogTable.id,
                 ),
-                exists(
-                    select(1)
-                    .select_from(CategoryAssignment)
-                    .where(
-                        CategoryAssignment.entity_type == EntityType.TABLE,
-                        CategoryAssignment.entity_id == CatalogTable.id,
-                        PermissionRule.resource_type == ResourceType.CATEGORY,
-                        or_(
-                            PermissionRule.resource_id == CategoryAssignment.category_id,
-                            text("""
-                                EXISTS (
-                                    WITH RECURSIVE cat_tree AS (
-                                        SELECT id FROM categories WHERE id = permission_rules.resource_id
-                                        UNION ALL
-                                        SELECT c.id FROM categories c JOIN cat_tree ct ON c.parent_id = ct.id
-                                    )
-                                    SELECT 1 FROM cat_tree WHERE cat_tree.id = category_assignments.category_id
-                                )
-                            """),
-                        ),
-                    )
-                    .correlate_except(CategoryAssignment)
-                ),
             ),
         )
         .correlate_except(PermissionRule, DatabaseSchema)
     )
+    allow_category = exists(
+        select(1)
+        .select_from(CategoryAssignment)
+        .join(
+            CategoryClosure,
+            CategoryClosure.descendant_id == CategoryAssignment.category_id,
+        )
+        .join(
+            PermissionRule,
+            PermissionRule.resource_id == CategoryClosure.ancestor_id,
+        )
+        .where(
+            CategoryAssignment.entity_type == EntityType.TABLE,
+            CategoryAssignment.entity_id == CatalogTable.id,
+            user_rule_matches(user_ctx),
+            PermissionRule.resource_type == ResourceType.CATEGORY,
+            PermissionRule.action == action,
+            PermissionRule.effect == PermissionEffect.ALLOW,
+        )
+        .correlate_except(CategoryAssignment, CategoryClosure, PermissionRule)
+    )
+    allow_subquery = or_(allow_direct, allow_category)
 
     # 2. DENY Subquery: Explicit table, schema, database, or category DENY overrides ALLOW
-    deny_subquery = exists(
+    deny_direct = exists(
         select(1)
         .select_from(PermissionRule)
         .join(DatabaseSchema, DatabaseSchema.id == CatalogTable.schema_id)
@@ -206,33 +207,32 @@ def build_table_rbac_filter(
                     PermissionRule.resource_type == ResourceType.TABLE,
                     PermissionRule.resource_id == CatalogTable.id,
                 ),
-                exists(
-                    select(1)
-                    .select_from(CategoryAssignment)
-                    .where(
-                        CategoryAssignment.entity_type == EntityType.TABLE,
-                        CategoryAssignment.entity_id == CatalogTable.id,
-                        PermissionRule.resource_type == ResourceType.CATEGORY,
-                        or_(
-                            PermissionRule.resource_id == CategoryAssignment.category_id,
-                            text("""
-                                EXISTS (
-                                    WITH RECURSIVE cat_tree AS (
-                                        SELECT id FROM categories WHERE id = permission_rules.resource_id
-                                        UNION ALL
-                                        SELECT c.id FROM categories c JOIN cat_tree ct ON c.parent_id = ct.id
-                                    )
-                                    SELECT 1 FROM cat_tree WHERE cat_tree.id = category_assignments.category_id
-                                )
-                            """),
-                        ),
-                    )
-                    .correlate_except(CategoryAssignment)
-                ),
             ),
         )
         .correlate_except(PermissionRule, DatabaseSchema)
     )
+    deny_category = exists(
+        select(1)
+        .select_from(CategoryAssignment)
+        .join(
+            CategoryClosure,
+            CategoryClosure.descendant_id == CategoryAssignment.category_id,
+        )
+        .join(
+            PermissionRule,
+            PermissionRule.resource_id == CategoryClosure.ancestor_id,
+        )
+        .where(
+            CategoryAssignment.entity_type == EntityType.TABLE,
+            CategoryAssignment.entity_id == CatalogTable.id,
+            user_rule_matches(user_ctx),
+            PermissionRule.resource_type == ResourceType.CATEGORY,
+            PermissionRule.action == action,
+            PermissionRule.effect == PermissionEffect.DENY,
+        )
+        .correlate_except(CategoryAssignment, CategoryClosure, PermissionRule)
+    )
+    deny_subquery = or_(deny_direct, deny_category)
 
     # 3. PII Tag Restriction: Tables with PII tag require GLOBAL permission, EDIT_DESCRIPTION, MANAGE_TAGS, or explicit table/category ALLOW
     pii_restriction = exists(
@@ -281,11 +281,18 @@ def build_table_rbac_filter(
                             PermissionRule.effect == PermissionEffect.ALLOW,
                         )
                     ),
-                    # 4. Explicit category ALLOW (including hierarchical subcategories)
+                    # 4. Explicit category ALLOW (including hierarchical subcategories via category_closure)
                     exists(
                         select(1)
                         .select_from(CategoryAssignment)
-                        .join(PermissionRule, PermissionRule.resource_id == CategoryAssignment.category_id)
+                        .join(
+                            CategoryClosure,
+                            CategoryClosure.descendant_id == CategoryAssignment.category_id,
+                        )
+                        .join(
+                            PermissionRule,
+                            PermissionRule.resource_id == CategoryClosure.ancestor_id,
+                        )
                         .where(
                             CategoryAssignment.entity_type == EntityType.TABLE,
                             CategoryAssignment.entity_id == CatalogTable.id,
@@ -293,21 +300,8 @@ def build_table_rbac_filter(
                             PermissionRule.resource_type == ResourceType.CATEGORY,
                             PermissionRule.action == action,
                             PermissionRule.effect == PermissionEffect.ALLOW,
-                            or_(
-                                PermissionRule.resource_id == CategoryAssignment.category_id,
-                                text("""
-                                    EXISTS (
-                                        WITH RECURSIVE cat_tree AS (
-                                            SELECT id FROM categories WHERE id = permission_rules.resource_id
-                                            UNION ALL
-                                            SELECT c.id FROM categories c JOIN cat_tree ct ON c.parent_id = ct.id
-                                        )
-                                        SELECT 1 FROM cat_tree WHERE cat_tree.id = category_assignments.category_id
-                                    )
-                                """),
-                            ),
                         )
-                        .correlate_except(CategoryAssignment, PermissionRule)
+                        .correlate_except(CategoryAssignment, CategoryClosure, PermissionRule)
                     ),
                 )
             ),

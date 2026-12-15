@@ -137,6 +137,7 @@ class OllamaService:
         sample_rows: Optional[List[Dict[str, Any]]] = None,
         database_name: Optional[str] = None,
         schema_name: Optional[str] = None,
+        business_context_chunks: Optional[List[str]] = None,
     ) -> str:
         """Builds a structured Persian-focused prompt for table and column description generation."""
         col_lines: List[str] = []
@@ -177,6 +178,15 @@ class OllamaService:
             "ستون‌های جدول:",
             "\n".join(col_lines) if col_lines else "- (بدون ستون)",
         ]
+
+        if business_context_chunks:
+            prompt_sections.extend(
+                [
+                    "",
+                    "Business Context (اسناد پروژه مرتبط):",
+                    *[f"- {chunk}" for chunk in business_context_chunks],
+                ]
+            )
 
         if settings.AI_SAMPLING_ENABLED and sample_rows:
             limited_rows = sample_rows[: settings.AI_SAMPLE_ROWS_LIMIT]
@@ -319,6 +329,57 @@ class OllamaService:
             "columns": normalized_cols,
         }
 
+    async def generate_chat(
+        self,
+        messages: List[Dict[str, str]],
+        response_format: str = "json",
+    ) -> Dict[str, Any]:
+        """Executes a /api/chat request against local Ollama and returns the raw JSON payload."""
+        url = f"{self.base_url}/api/chat"
+        request_body = {
+            "model": self.llm_model,
+            "stream": False,
+            "format": response_format,
+            "messages": messages,
+        }
+        timeout = httpx.Timeout(
+            connect=10.0,
+            read=self.timeout_seconds,
+            write=15.0,
+            pool=10.0,
+        )
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                response = await client.post(url, json=request_body)
+                response.raise_for_status()
+                return response.json()
+        except httpx.ConnectError as exc:
+            raise OllamaServiceError(
+                f"سرویس هوش مصنوعی محلی (Ollama) در آدرس {self.base_url} در دسترس نیست.",
+                status_code=503,
+            ) from exc
+        except httpx.TimeoutException as exc:
+            raise OllamaServiceError(
+                f"پاسخ سرویس Ollama پس از {self.timeout_seconds} ثانیه به پایان نرسید (Timeout).",
+                status_code=504,
+            ) from exc
+        except httpx.HTTPStatusError as exc:
+            status_code = exc.response.status_code if exc.response is not None else 502
+            if status_code == 404:
+                raise OllamaServiceError(
+                    f"مدل «{self.llm_model}» در سرویس Ollama یافت نشد. لطفاً دستور `ollama pull {self.llm_model}` را اجرا کنید.",
+                    status_code=503,
+                ) from exc
+            raise OllamaServiceError(
+                f"خطا از سرویس Ollama (کد وضعیت {status_code}).",
+                status_code=502,
+            ) from exc
+        except Exception as exc:
+            raise OllamaServiceError(
+                f"خطای غیرمنتظره در ارتباط با سرویس Ollama: {exc}",
+                status_code=502,
+            ) from exc
+
     async def generate_table_and_column_descriptions(
         self,
         table: CatalogTable,
@@ -326,12 +387,17 @@ class OllamaService:
         sample_rows: Optional[List[Dict[str, Any]]] = None,
         database_name: Optional[str] = None,
         schema_name: Optional[str] = None,
+        on_progress: Optional[Any] = None,
+        business_context_chunks: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """
         Calls local Ollama /api/chat (stream=False, format='json') to generate Persian
-        table and column descriptions, batching wide tables to avoid LLM timeouts.
+        table and column descriptions, batching wide tables (5 cols/batch) with bounded
+        concurrency (Semaphore(3)) to avoid LLM timeouts.
         """
-        batch_size = 3
+        import asyncio
+
+        batch_size = 5
         if len(columns) <= batch_size:
             prompt = self._build_description_prompt(
                 table=table,
@@ -339,21 +405,41 @@ class OllamaService:
                 sample_rows=sample_rows,
                 database_name=database_name,
                 schema_name=schema_name,
+                business_context_chunks=business_context_chunks,
             )
-            return await self._call_ollama_chat_json(prompt)
+            res = await self._call_ollama_chat_json(prompt)
+            if on_progress is not None:
+                await on_progress(len(columns))
+            return res
 
-        merged_table_desc = ""
-        merged_columns: Dict[str, List[str]] = {}
-        for idx in range(0, len(columns), batch_size):
-            batch_cols = columns[idx : idx + batch_size]
+        # Run batches sequentially (Semaphore(1)) so local Ollama on CPU does not
+        # queue parallel requests and hit read timeouts, and on_progress never races.
+        sem = asyncio.Semaphore(1)
+        batches = [columns[idx : idx + batch_size] for idx in range(0, len(columns), batch_size)]
+        completed = 0
+
+        async def _run_batch(batch_idx: int, batch_cols: List[CatalogColumn]) -> Dict[str, Any]:
+            nonlocal completed
             prompt = self._build_description_prompt(
                 table=table,
                 columns=batch_cols,
-                sample_rows=sample_rows if idx == 0 else None,
+                sample_rows=sample_rows if batch_idx == 0 else None,
                 database_name=database_name,
                 schema_name=schema_name,
+                business_context_chunks=business_context_chunks,
             )
-            batch_result = await self._call_ollama_chat_json(prompt)
+            async with sem:
+                res = await self._call_ollama_chat_json(prompt)
+            completed += len(batch_cols)
+            if on_progress is not None:
+                await on_progress(completed)
+            return res
+
+        results = await asyncio.gather(*[_run_batch(i, b) for i, b in enumerate(batches)])
+
+        merged_table_desc = ""
+        merged_columns: Dict[str, List[str]] = {}
+        for batch_result in results:
             if not merged_table_desc and batch_result.get("table_description"):
                 merged_table_desc = batch_result["table_description"]
             merged_columns.update(batch_result.get("columns") or {})

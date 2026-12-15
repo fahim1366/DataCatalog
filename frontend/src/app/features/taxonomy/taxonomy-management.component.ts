@@ -18,7 +18,7 @@ import { HttpClient } from '@angular/common/http';
 import { TreeTableModule } from 'primeng/treetable';
 import { TreeNode } from 'primeng/api';
 
-import { TagItem, CategoryTreeNode } from '../catalog/models/catalog.models';
+import { TagItem, CategoryTreeNode, unwrapCategoryTreeResponse } from '../catalog/models/catalog.models';
 import {
   CategoryService,
   AvailableTableItem,
@@ -215,7 +215,7 @@ export class TaxonomyManagementComponent implements OnInit {
               : 0,
         tables: node.tables || [],
         databases: node.databases || [],
-        is_leaf: children.length === 0,
+        is_leaf: !(node.has_children || children.length > 0 || (node.children_count ?? 0) > 0),
       };
 
       return {
@@ -224,7 +224,7 @@ export class TaxonomyManagementComponent implements OnInit {
         data: rowData,
         expanded: isExpanded,
         children: children,
-        leaf: children.length === 0,
+        leaf: !(node.has_children || children.length > 0 || (node.children_count ?? 0) > 0),
       };
     });
   }
@@ -312,14 +312,76 @@ export class TaxonomyManagementComponent implements OnInit {
   onNodeToggle(event: any): void {
     const node = event?.node || event;
     if (!node || !node.key) return;
+    const nodeKey = String(node.key);
     this.expandedNodeKeys.update((keys) => {
       const updated = new Set(keys);
       if (node.expanded) {
-        updated.add(node.key!);
+        updated.add(nodeKey);
       } else {
-        updated.delete(node.key!);
+        updated.delete(nodeKey);
       }
       return updated;
+    });
+
+    if (node.expanded) {
+      this.lazyLoadCategoryChildren(nodeKey);
+    }
+  }
+
+  private lazyLoadCategoryChildren(parentId: string): void {
+    const target = this.findRawCategoryNode(this.rawCategoryTree(), parentId);
+    if (!target) return;
+    const hasMoreToLoad = Boolean(target.has_children || (target.children_count ?? 0) > 0);
+    if (!hasMoreToLoad || (target.children && target.children.length > 0)) {
+      return;
+    }
+    if (typeof this.categoryService.getCategoryTreePage !== 'function') {
+      return;
+    }
+
+    this.categoryService
+      .getCategoryTreePage({ parent_id: parentId, node_type: 'category' })
+      .subscribe({
+        next: (res) => {
+          const children = unwrapCategoryTreeResponse(res);
+          this.rawCategoryTree.update((tree) => this.attachCategoryChildren(tree, parentId, children));
+        },
+        error: () => {},
+      });
+  }
+
+  private findRawCategoryNode(nodes: CategoryTreeNode[], id: string): CategoryTreeNode | null {
+    for (const n of nodes) {
+      if (n.id === id) return n;
+      if (n.children && n.children.length > 0) {
+        const found = this.findRawCategoryNode(n.children, id);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  private attachCategoryChildren(
+    nodes: CategoryTreeNode[],
+    parentId: string,
+    children: CategoryTreeNode[]
+  ): CategoryTreeNode[] {
+    return nodes.map((n) => {
+      if (n.id === parentId) {
+        return {
+          ...n,
+          children,
+          children_count: children.length,
+          has_children: children.length > 0,
+        };
+      }
+      if (n.children && n.children.length > 0) {
+        return {
+          ...n,
+          children: this.attachCategoryChildren(n.children, parentId, children),
+        };
+      }
+      return n;
     });
   }
 
@@ -438,13 +500,13 @@ export class TaxonomyManagementComponent implements OnInit {
               `زیردسته «${created.name}» با موفقیت به «${parent.name}» افزوده شد`,
               'success'
             );
-            // Automatically expand parent node
             this.expandedNodeKeys.update((keys) => {
               const updated = new Set(keys);
               updated.add(parent.id);
               return updated;
             });
-            this.loadCategoryTree(created.id);
+            this.loadCategoryTree(parent.id);
+            this.lazyLoadCategoryChildren(parent.id);
           },
           error: (err) => {
             this.isSavingCategory.set(false);

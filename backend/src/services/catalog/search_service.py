@@ -123,19 +123,45 @@ class SearchService:
         )
 
         if clean_query:
-            ts_query_expr = func.plainto_tsquery("english", clean_query)
-            ts_match = CatalogTable.search_vector.op("@@")(ts_query_expr)
-            trgm_match = CatalogTable.name.ilike(f"%{clean_query}%")
-            rank_expr = func.coalesce(
-                func.ts_rank(CatalogTable.search_vector, ts_query_expr), 0.0
-            ) + func.similarity(CatalogTable.name, clean_query)
+            norm_query = (
+                clean_query.replace("\u064a", "\u06cc")
+                .replace("\u0649", "\u06cc")
+                .replace("\u0643", "\u06a9")
+                .replace("\u200c", " ")
+            )
+            norm_query = " ".join(norm_query.split())
+            ts_simple = func.plainto_tsquery("simple", norm_query)
+            ts_english = func.plainto_tsquery("english", clean_query)
+            ts_match = or_(
+                CatalogTable.search_vector.op("@@")(ts_simple),
+                CatalogTable.search_vector.op("@@")(ts_english),
+            )
+            norm_text_col = func.normalize_persian_text(
+                func.coalesce(CatalogTable.name, "")
+                + " "
+                + func.coalesce(CatalogTable.approved_description, "")
+                + " "
+                + func.coalesce(CatalogTable.source_description, "")
+            )
+            trgm_match = or_(
+                CatalogTable.name.ilike(f"%{clean_query}%"),
+                norm_text_col.ilike(f"%{norm_query}%"),
+            )
+            rank_expr = (
+                func.coalesce(func.ts_rank(CatalogTable.search_vector, ts_simple), 0.0)
+                + func.coalesce(func.ts_rank(CatalogTable.search_vector, ts_english), 0.0)
+                + func.similarity(CatalogTable.name, clean_query)
+            )
             stmt = stmt.add_columns(rank_expr.label("rank_score")).where(or_(ts_match, trgm_match))
         else:
             stmt = stmt.add_columns(func.cast(0.0, Float).label("rank_score"))
 
         # Soft-delete filter
         if not include_deleted:
-            stmt = stmt.where(CatalogTable.status != LifecycleStatus.DELETED)
+            stmt = stmt.where(
+                CatalogTable.status != LifecycleStatus.DELETED,
+                DatabaseSchema.status != LifecycleStatus.DELETED,
+            )
 
         # Filters
         if database_name:
@@ -149,7 +175,15 @@ class SearchService:
                 )
             )
         if schema_name:
-            stmt = stmt.where(DatabaseSchema.name.ilike(f"%{schema_name}%"))
+            stmt = stmt.where(
+                or_(
+                    DatabaseSchema.name == schema_name,
+                    and_(
+                        DatabaseSchema.name.ilike(f"%{schema_name}%"),
+                        ~select(DatabaseSchema.id).where(DatabaseSchema.name == schema_name).exists(),
+                    ),
+                )
+            )
         if lifecycle_status:
             try:
                 stmt = stmt.where(CatalogTable.status == LifecycleStatus(lifecycle_status))
@@ -526,8 +560,13 @@ class SearchService:
         cat_result = await session.execute(cat_stmt)
         categories = list(cat_result.scalars().all())
 
+        sorted_columns = sorted(
+            (col for col in tbl.columns if col.status != LifecycleStatus.DELETED),
+            key=lambda c: c.ordinal_position,
+        )
+
         # Fetch tags for each column in this table
-        col_ids = [col.id for col in tbl.columns if col.status != LifecycleStatus.DELETED]
+        col_ids = [col.id for col in sorted_columns]
         col_tags_map: Dict[uuid.UUID, List[Dict[str, Any]]] = {cid: [] for cid in col_ids}
         if col_ids:
             col_tag_stmt = (
@@ -562,7 +601,7 @@ class SearchService:
                 "approved_description": col.approved_description,
                 "effective_description": col.effective_description,
                 "ai_suggested_description": col.ai_suggested_description,
-                "ai_suggested_descriptions": col.ai_suggested_descriptions or ([col.ai_suggested_description] if col.ai_suggested_description else []),
+                "ai_suggested_descriptions": getattr(col, "ai_suggested_descriptions", None) or ([col.ai_suggested_description] if getattr(col, "ai_suggested_description", None) else []),
                 "description_source": col.description_source,
                 "curated_by_id": col.curated_by_id,
                 "curated_by_username": col.curated_by_username,
@@ -571,8 +610,7 @@ class SearchService:
                 "status": col.status.value,
                 "tags": col_tags_map.get(col.id, []),
             }
-            for col in tbl.columns
-            if col.status != LifecycleStatus.DELETED
+            for col in sorted_columns
         ]
 
         return {

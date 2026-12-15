@@ -8,7 +8,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from backend.src.core.database import ensure_ai_embeddings_schema, get_db_session
+from backend.src.core.database import get_db_session
 from backend.src.main import app
 from backend.src.models.audit import AuditLog
 from backend.src.models.catalog import (
@@ -113,7 +113,6 @@ async def test_ai_index_deduplicates_unchanged_tables_via_content_hash(
     test_db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    await ensure_ai_embeddings_schema(test_db_engine)
     suffix = uuid.uuid4().hex[:8]
 
     crypto = EnvelopeEncryptionService()
@@ -262,7 +261,6 @@ async def test_ai_ask_enforces_rbac_and_cites_sources(
     test_db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    await ensure_ai_embeddings_schema(test_db_engine)
     suffix = uuid.uuid4().hex[:8]
 
     crypto = EnvelopeEncryptionService()
@@ -449,3 +447,4 @@ async def test_ai_ask_enforces_rbac_and_cites_sources(
             assert audit_entry.diff_jsonb.get("database") == db_name
     finally:
         app.dependency_overrides.pop(get_db_session, None)
+

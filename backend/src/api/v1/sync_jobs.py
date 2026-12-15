@@ -27,19 +27,20 @@ from backend.src.models.sync_jobs import SyncJob, SyncJobStatus, SyncTriggerType
 from backend.src.schemas.sync_jobs import (
     BatchExpediteRequest,
     BatchExpediteResponse,
+    ScheduledSyncItem,
     SyncJobDetailResponse,
     SyncJobListResponse,
     SyncJobQueueItem,
     SyncJobResponse,
     SyncQueueStatusResponse,
 )
+from backend.src.services.scheduler.dynamic_beat import DatabaseScheduler
+from backend.src.core.config import settings
+from backend.src.core.redis_lock import acquire_redis_lock
 from backend.src.services.audit.audit_service import record_audit_event
-from backend.src.services.workers.tasks import execute_metadata_sync, manual_metadata_sync_task
+from backend.src.services.workers.tasks import manual_metadata_sync_task
 
 logger = logging.getLogger(__name__)
-
-# In-memory tracking of jobs being auto-recovered to prevent duplicate concurrent triggers
-_recovering_job_ids: set[uuid.UUID] = set()
 
 router = APIRouter(prefix="/sync-jobs", tags=["Synchronization"])
 
@@ -177,26 +178,27 @@ async def get_sync_queue(
     queued_res = await db.execute(queued_stmt)
     queued_rows = list(queued_res.scalars().all())
 
-    # Auto-recover stale jobs waiting more than 10s if worker_online is False
+    # Auto-recover stale jobs waiting more than 10s when worker is online using Redis distributed lock
     now = datetime.now(timezone.utc)
-    if not worker_online:
-        for job in queued_rows:
-            job_created_at = job.created_at if job.created_at.tzinfo else job.created_at.replace(tzinfo=timezone.utc)
-            waiting_seconds = (now - job_created_at).total_seconds()
-            if waiting_seconds > 10 and job.id not in _recovering_job_ids:
-                _recovering_job_ids.add(job.id)
-                logger.info(
-                    "Auto-recovering stale QUEUED sync job %s (waiting %.1fs without online worker) via in-process task",
-                    job.id,
-                    waiting_seconds,
-                )
-                task = asyncio.create_task(
-                    execute_metadata_sync(
-                        connection_id=job.connection_id,
-                        job_id=job.id,
-                    )
-                )
-                task.add_done_callback(lambda _t, jid=job.id: _recovering_job_ids.discard(jid))
+    if worker_online:
+        import redis.asyncio as aioredis
+
+        redis_client = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
+        try:
+            for job in queued_rows:
+                job_created_at = job.created_at if job.created_at.tzinfo else job.created_at.replace(tzinfo=timezone.utc)
+                waiting_seconds = (now - job_created_at).total_seconds()
+                if waiting_seconds > 10:
+                    async with acquire_redis_lock(redis_client, f"lock:sync_recovery:{job.id}", 300) as token:
+                        if token is not None:
+                            manual_metadata_sync_task.apply_async(
+                                args=[str(job.connection_id), str(job.id)],
+                                queue=QUEUE_PRIORITY,
+                                priority=9,
+                                retry=False,
+                            )
+        finally:
+            await redis_client.aclose()
 
     queued_jobs = [
         SyncJobQueueItem(
@@ -208,10 +210,52 @@ async def get_sync_queue(
         for idx, job in enumerate(queued_rows, start=1)
     ]
 
+    # Query enabled schedules so Sync Monitor shows upcoming scheduled syncs
+    sched_stmt = (
+        select(SyncSchedule)
+        .options(selectinload(SyncSchedule.connection))
+        .where(SyncSchedule.is_enabled == True)
+        .order_by(SyncSchedule.next_run_at.asc().nulls_last())
+    )
+    sched_res = await db.execute(sched_stmt)
+    sched_rows = list(sched_res.scalars().all())
+    scheduled_jobs: List[ScheduledSyncItem] = []
+    for sched in sched_rows:
+        next_run = sched.next_run_at
+        if next_run is None:
+            try:
+                next_run = DatabaseScheduler.calculate_next_run(
+                    sched.cron_expression, sched.connection_id, now
+                )
+            except Exception:
+                next_run = None
+        engine_val = None
+        if sched.connection and sched.connection.engine_type:
+            engine_val = (
+                sched.connection.engine_type.value
+                if hasattr(sched.connection.engine_type, "value")
+                else str(sched.connection.engine_type)
+            )
+        scheduled_jobs.append(
+            ScheduledSyncItem(
+                id=sched.id,
+                connection_id=sched.connection_id,
+                connection_name=sched.connection.name if sched.connection else None,
+                engine_type=engine_val,
+                cron_expression=sched.cron_expression,
+                is_enabled=sched.is_enabled,
+                next_run_at=next_run,
+                last_run_at=sched.last_run_at,
+                last_run_status=sched.last_run_status,
+                circuit_state=sched.circuit_state or "CLOSED",
+            )
+        )
+
     return SyncQueueStatusResponse(
         worker_online=worker_online,
         running_jobs=running_jobs,
         queued_jobs=queued_jobs,
+        scheduled_jobs=scheduled_jobs,
     )
 
 
@@ -301,24 +345,27 @@ async def batch_expedite_sync(
     # Commit all SyncJob changes BEFORE dispatching background tasks
     await db.commit()
 
+    if not worker_online:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="سرویس پردازش پس‌زمینه (Celery) در دسترس نیست.",
+        )
+
     # Dispatch tasks now that DB rows are guaranteed visible to background workers
     for c_id, j_id in tasks_to_dispatch:
-        if worker_online:
-            try:
-                manual_metadata_sync_task.apply_async(
-                    args=[str(c_id), str(j_id)],
-                    queue=QUEUE_PRIORITY,
-                    priority=9,
-                    retry=False,
-                )
-            except Exception:
-                asyncio.create_task(
-                    execute_metadata_sync(connection_id=c_id, job_id=j_id)
-                )
-        else:
-            asyncio.create_task(
-                execute_metadata_sync(connection_id=c_id, job_id=j_id)
+        try:
+            manual_metadata_sync_task.apply_async(
+                args=[str(c_id), str(j_id)],
+                queue=QUEUE_PRIORITY,
+                priority=9,
+                retry=False,
             )
+        except Exception as exc:
+            logger.error("Failed to dispatch batch expedite Celery task for %s: %s", c_id, exc)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="سرویس پردازش پس‌زمینه (Celery) در دسترس نیست.",
+            ) from exc
 
     return BatchExpediteResponse(
         jobs=dispatched_jobs,
@@ -425,35 +472,24 @@ async def retry_sync_job(
     await db.commit()
     await db.refresh(retry_job)
 
-    if has_active_celery_worker():
-        try:
-            manual_metadata_sync_task.apply_async(
-                args=[str(retry_job.connection_id), str(retry_job.id)],
-                queue=QUEUE_PRIORITY,
-                retry=False,
-            )
-        except Exception as exc:
-            logger.warning(
-                "Could not dispatch retry Celery task (%s). Falling back to in-process execution via asyncio.create_task.",
-                exc,
-            )
-            asyncio.create_task(
-                execute_metadata_sync(
-                    connection_id=retry_job.connection_id,
-                    job_id=retry_job.id,
-                )
-            )
-    else:
-        logger.info(
-            "Celery worker not online. Executing retry sync in-process via asyncio.create_task for connection %s.",
-            retry_job.connection_id,
+    if not has_active_celery_worker():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="سرویس پردازش پس‌زمینه (Celery) در دسترس نیست.",
         )
-        asyncio.create_task(
-            execute_metadata_sync(
-                connection_id=retry_job.connection_id,
-                job_id=retry_job.id,
-            )
+
+    try:
+        manual_metadata_sync_task.apply_async(
+            args=[str(retry_job.connection_id), str(retry_job.id)],
+            queue=QUEUE_PRIORITY,
+            retry=False,
         )
+    except Exception as exc:
+        logger.error("Failed to dispatch retry Celery task for %s: %s", retry_job.connection_id, exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="سرویس پردازش پس‌زمینه (Celery) در دسترس نیست.",
+        ) from exc
 
     return SyncJobResponse.model_validate(retry_job)
 
@@ -471,8 +507,7 @@ async def expedite_sync_job(
 ) -> SyncJobResponse:
     """
     Promotes a QUEUED job to priority = 10 (triggered_by = MANUAL), dispatches it immediately
-    (or executes directly via asyncio.create_task if no worker is active),
-    emits an EXPEDITE_SYNC_JOB AuditLog event, and returns the updated SyncJobResponse.
+    to Celery, emits an EXPEDITE_SYNC_JOB AuditLog event, and returns the updated SyncJobResponse.
     """
     stmt = select(SyncJob).where(SyncJob.id == job_id)
     res = await db.execute(stmt)
@@ -506,36 +541,25 @@ async def expedite_sync_job(
     await db.commit()
     await db.refresh(job)
 
-    if has_active_celery_worker():
-        try:
-            manual_metadata_sync_task.apply_async(
-                args=[str(job.connection_id), str(job.id)],
-                queue=QUEUE_PRIORITY,
-                priority=9,
-                retry=False,
-            )
-        except Exception as exc:
-            logger.warning(
-                "Could not dispatch Celery task (%s). Falling back to in-process execution via asyncio.create_task.",
-                exc,
-            )
-            asyncio.create_task(
-                execute_metadata_sync(
-                    connection_id=job.connection_id,
-                    job_id=job.id,
-                )
-            )
-    else:
-        logger.info(
-            "Celery worker not online. Executing expedited sync in-process via asyncio.create_task for connection %s.",
-            job.connection_id,
+    if not has_active_celery_worker():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="سرویس پردازش پس‌زمینه (Celery) در دسترس نیست.",
         )
-        asyncio.create_task(
-            execute_metadata_sync(
-                connection_id=job.connection_id,
-                job_id=job.id,
-            )
+
+    try:
+        manual_metadata_sync_task.apply_async(
+            args=[str(job.connection_id), str(job.id)],
+            queue=QUEUE_PRIORITY,
+            priority=9,
+            retry=False,
         )
+    except Exception as exc:
+        logger.error("Failed to dispatch expedite Celery task for %s: %s", job.connection_id, exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="سرویس پردازش پس‌زمینه (Celery) در دسترس نیست.",
+        ) from exc
 
     return SyncJobResponse.model_validate(job)
 

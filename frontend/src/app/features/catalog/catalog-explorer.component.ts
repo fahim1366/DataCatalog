@@ -18,7 +18,6 @@ import {
   CategoryTreeNode,
   ChangeLogItem,
   ColumnItem,
-  DescriptionPolicy,
   PhysicalDatabaseNode,
   SearchHit,
   TableDetail,
@@ -58,9 +57,6 @@ export class CatalogExplorerComponent implements OnInit {
   readonly syncJobService = inject(SyncJobService);
   private readonly http = inject(HttpClient);
   private readonly route = inject(ActivatedRoute, { optional: true });
-
-  // Description Display Policy: 'APPROVED_FIRST' | 'SOURCE_FIRST' | 'BOTH'
-  readonly descPolicy = signal<DescriptionPolicy>('BOTH');
 
   // Search & Filter State
   searchQuery = '';
@@ -142,6 +138,9 @@ export class CatalogExplorerComponent implements OnInit {
 
   // Table Detail Inspector Drawer
   selectedTable = signal<TableDetail | null>(null);
+  readonly sortedTableColumns = computed<ColumnItem[]>(() =>
+    [...(this.selectedTable()?.columns ?? [])].sort((a, b) => a.ordinal_position - b.ordinal_position)
+  );
   selectedTableId = signal<string | null>(null);
   activeInspectorTab = signal<'columns' | 'metadata' | 'indexes' | 'history' | 'statistics'>('columns');
   isInspectorLoading = signal<boolean>(false);
@@ -238,7 +237,7 @@ export class CatalogExplorerComponent implements OnInit {
       default:
         return {
           label: 'تعداد کل جداول',
-          count: this.store.searchHits().length || this.objectCounts().tables,
+          count: this.objectCounts().tables,
           icon: 'pi pi-table',
         };
     }
@@ -253,7 +252,7 @@ export class CatalogExplorerComponent implements OnInit {
     const hits = this.store.searchHits();
     if (hits.length === 0) return 0;
     const docCount = hits.filter(
-      (h) => Boolean(h.approved_description?.trim() || h.source_description?.trim() || h.effective_description?.trim())
+      (h) => Boolean(h.approved_description?.trim() || h.source_description?.trim())
     ).length;
     return Math.round((docCount / hits.length) * 100);
   });
@@ -276,18 +275,6 @@ export class CatalogExplorerComponent implements OnInit {
   });
 
   ngOnInit(): void {
-    // 0. Load persisted description display policy
-    try {
-      if (typeof localStorage !== 'undefined') {
-        const savedPolicy = localStorage.getItem('datacatalog_desc_policy') as DescriptionPolicy;
-        if (savedPolicy === 'APPROVED_FIRST' || savedPolicy === 'SOURCE_FIRST' || savedPolicy === 'BOTH') {
-          this.descPolicy.set(savedPolicy);
-        }
-      }
-    } catch {
-      // Ignore in non-browser/restricted environments
-    }
-
     // 1. Initial Catalog Load
     this.executeSearch();
 
@@ -328,15 +315,6 @@ export class CatalogExplorerComponent implements OnInit {
     this.activeObjectTab.set(tab);
   }
 
-  setDescPolicy(policy: DescriptionPolicy): void {
-    this.descPolicy.set(policy);
-    try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('datacatalog_desc_policy', policy);
-      }
-    } catch {}
-  }
-
   triggerDatabaseSync(conn: PhysicalDatabaseNode, event: MouseEvent): void {
     event.stopPropagation();
     this.syncJobService.triggerSync(conn.id).subscribe({
@@ -365,47 +343,17 @@ export class CatalogExplorerComponent implements OnInit {
   }
 
   getDisplayDescription(hit: SearchHit): {
-    policy: DescriptionPolicy;
     primaryText: string;
     origin: 'approved' | 'source' | 'none';
     secondaryText?: string;
     secondaryOrigin?: 'approved' | 'source';
   } {
-    const policy = this.descPolicy();
     const app = hit.approved_description?.trim();
     const src = hit.source_description?.trim();
     const eff = hit.effective_description?.trim();
 
-    if (policy === 'APPROVED_FIRST') {
-      if (app) {
-        return { policy, primaryText: app, origin: 'approved' };
-      }
-      if (src) {
-        return { policy, primaryText: src, origin: 'source' };
-      }
-      if (eff) {
-        return { policy, primaryText: eff, origin: 'source' };
-      }
-      return { policy, primaryText: 'بدون توضیحات ثبت شده', origin: 'none' };
-    }
-
-    if (policy === 'SOURCE_FIRST') {
-      if (src) {
-        return { policy, primaryText: src, origin: 'source' };
-      }
-      if (app) {
-        return { policy, primaryText: app, origin: 'approved' };
-      }
-      if (eff) {
-        return { policy, primaryText: eff, origin: 'source' };
-      }
-      return { policy, primaryText: 'بدون توضیحات ثبت شده', origin: 'none' };
-    }
-
-    // BOTH
     if (app && src) {
       return {
-        policy,
         primaryText: app,
         origin: 'approved',
         secondaryText: src,
@@ -413,15 +361,15 @@ export class CatalogExplorerComponent implements OnInit {
       };
     }
     if (app) {
-      return { policy, primaryText: app, origin: 'approved' };
+      return { primaryText: app, origin: 'approved' };
     }
     if (src) {
-      return { policy, primaryText: src, origin: 'source' };
+      return { primaryText: src, origin: 'source' };
     }
     if (eff) {
-      return { policy, primaryText: eff, origin: 'source' };
+      return { primaryText: eff, origin: 'source' };
     }
-    return { policy, primaryText: 'بدون توضیحات ثبت شده', origin: 'none' };
+    return { primaryText: 'بدون توضیحات ثبت شده', origin: 'none' };
   }
 
   executeSearch(): void {
@@ -624,6 +572,7 @@ export class CatalogExplorerComponent implements OnInit {
   // Table Detail Inspector Drawer
   async inspectTable(tableId: string): Promise<void> {
     this.isEditingOwner.set(false);
+    this.selectedTable.set(null);
     this.selectedTableId.set(tableId);
     this.isInspectorLoading.set(true);
     this.tableSpecificIndexes.set(null);
@@ -723,19 +672,26 @@ export class CatalogExplorerComponent implements OnInit {
     }, 3000);
   }
 
+  readonly useKnowledgeDocs = signal<boolean>(true);
+
   async generateAiDescriptions(tableId: string): Promise<void> {
     if (this.isGeneratingAi()) return;
     this.isGeneratingAi.set(true);
     this.aiGenerationError.set(null);
     try {
-      const updated = await this.store.generateAiDescriptions(tableId);
+      const updated = await this.store.generateAiDescriptions(tableId, 1500, this.useKnowledgeDocs());
       this.selectedTable.set(updated);
       this.showToast(
         'پیشنهادهای هوش مصنوعی با موفقیت تولید شد. برای اعمال نهایی، پیشنهادها را بررسی و تایید کنید.',
         'success'
       );
     } catch (err: any) {
-      const detail = typeof err?.error?.detail === 'string' ? err.error.detail : '';
+      const detail =
+        typeof err?.error?.detail === 'string'
+          ? err.error.detail
+          : typeof err?.message === 'string'
+            ? err.message
+            : '';
       const msg =
         detail || 'خطا در ارتباط با سرویس هوش مصنوعی (Ollama). لطفاً از اجرای سرویس Ollama اطمینان حاصل کنید.';
       this.aiGenerationError.set(msg);
@@ -775,7 +731,12 @@ export class CatalogExplorerComponent implements OnInit {
       this.tableHistory.set(history);
       this.showToast(`پیشنهاد هوش مصنوعی برای ستون «${col.name}» تایید گردید`, 'success');
     } catch (err: any) {
-      const detail = typeof err?.error?.detail === 'string' ? err.error.detail : '';
+      const detail =
+        typeof err?.error?.detail === 'string'
+          ? err.error.detail
+          : typeof err?.message === 'string'
+            ? err.message
+            : '';
       const msg = detail || 'خطا در تایید پیشنهاد هوش مصنوعی ستون';
       this.setColumnError(col.id, msg);
       this.showToast(msg, 'error');
@@ -845,7 +806,12 @@ export class CatalogExplorerComponent implements OnInit {
       this.tableHistory.set(history);
       this.showToast(`توضیحات فیلد ${col.name} ذخیره شد`, 'success');
     } catch (err: any) {
-      const detail = typeof err?.error?.detail === 'string' ? err.error.detail : '';
+      const detail =
+        typeof err?.error?.detail === 'string'
+          ? err.error.detail
+          : typeof err?.message === 'string'
+            ? err.message
+            : '';
       const msg = detail || 'خطا در ذخیره توضیحات ستون';
       this.setColumnError(col.id, msg);
       this.showToast(msg, 'error');
@@ -896,5 +862,14 @@ export class CatalogExplorerComponent implements OnInit {
 
   trackByHitId(index: number, hit: SearchHit): string {
     return hit.id;
+  }
+
+  onTableScroll(scrolledIndex: number): void {
+    const total = this.store.searchHits().length;
+    if (total > 0 && scrolledIndex + 15 >= total) {
+      if (this.store.hasMore() && !this.store.isLoading()) {
+        void this.store.loadNextPage();
+      }
+    }
   }
 }

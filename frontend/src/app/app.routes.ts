@@ -13,6 +13,7 @@ import { RoleManagementComponent } from './features/access-control/roles/role-ma
 import { DbUserMonitorComponent } from './features/access-control/db-users/db-user-monitor.component';
 import { ScheduleManagementComponent } from './features/schedules/schedule-management.component';
 import { SyncMonitorComponent } from './features/sync-monitor/sync-monitor.component';
+import { KnowledgeBaseComponent } from './features/catalog/components/knowledge-base/knowledge-base.component';
 
 export const routes: Routes = [
   {
@@ -30,6 +31,12 @@ export const routes: Routes = [
     component: CatalogExplorerComponent,
     canActivate: [authGuard],
     title: 'کاوشگر کاتالوگ و درختواره داده - سامانه داده',
+  },
+  {
+    path: 'ai/knowledge-base',
+    component: KnowledgeBaseComponent,
+    canActivate: [authGuard],
+    title: 'پایگاه دانش و اسناد پروژه - سامانه داده',
   },
   {
     path: 'connections',

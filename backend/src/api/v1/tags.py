@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.src.api.dependencies.rbac import UserContext, get_current_user
+from backend.src.api.dependencies.rbac import UserContext, get_current_user, require_permission
 from backend.src.core.database import get_db_session
 from backend.src.models.catalog import Tag, TagAssignment
 from backend.src.models.rbac import (
@@ -48,49 +48,6 @@ class TagDetailResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-async def require_manage_tags_permission(
-    user_ctx: UserContext = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db_session),
-) -> UserContext:
-    """Enforces that the user has MANAGE_TAGS permission or is superadmin."""
-    if user_ctx.is_superadmin:
-        return user_ctx
-
-    if not user_ctx.role_ids:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden: User lacks tag management permissions.",
-        )
-
-    # 1. Check explicit DENY for MANAGE_TAGS
-    deny_stmt = select(1).where(
-        PermissionRule.role_id.in_(user_ctx.role_ids),
-        PermissionRule.action == PermissionAction.MANAGE_TAGS,
-        PermissionRule.effect == PermissionEffect.DENY,
-    )
-    deny_res = await db.execute(deny_stmt)
-    if deny_res.scalar_one_or_none() is not None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden: User explicitly denied tag management access.",
-        )
-
-    # 2. Check explicit ALLOW for MANAGE_TAGS
-    allow_stmt = select(1).where(
-        PermissionRule.role_id.in_(user_ctx.role_ids),
-        PermissionRule.action == PermissionAction.MANAGE_TAGS,
-        PermissionRule.effect == PermissionEffect.ALLOW,
-    )
-    allow_res = await db.execute(allow_stmt)
-    if allow_res.scalar_one_or_none() is None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden: User lacks MANAGE_TAGS permission.",
-        )
-
-    return user_ctx
-
-
 @router.get("", response_model=List[TagDetailResponse], summary="List all taxonomy tags")
 async def list_tags(
     user_ctx: UserContext = Depends(get_current_user),
@@ -120,7 +77,7 @@ async def list_tags(
 @router.post("", response_model=TagDetailResponse, status_code=status.HTTP_201_CREATED, summary="Create tag")
 async def create_tag(
     payload: TagCreateRequest,
-    user_ctx: UserContext = Depends(require_manage_tags_permission),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_TAGS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> TagDetailResponse:
     # Check unique name
@@ -161,7 +118,7 @@ async def create_tag(
 async def update_tag(
     tag_id: uuid.UUID,
     payload: TagUpdateRequest,
-    user_ctx: UserContext = Depends(require_manage_tags_permission),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_TAGS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> TagDetailResponse:
     tag = await db.get(Tag, tag_id)
@@ -201,7 +158,7 @@ async def update_tag(
 @router.delete("/{tag_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete tag")
 async def delete_tag(
     tag_id: uuid.UUID,
-    user_ctx: UserContext = Depends(require_manage_tags_permission),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_TAGS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> None:
     tag = await db.get(Tag, tag_id)
@@ -229,7 +186,7 @@ async def delete_tag(
 )
 async def bulk_tag_entities(
     payload: BulkTagRequest,
-    user_ctx: UserContext = Depends(require_manage_tags_permission),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_TAGS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> BulkTagResponse:
     """

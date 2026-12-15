@@ -12,10 +12,18 @@ import { ActivatedRoute, RouterModule } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { ConnectionService } from '../../connections/services/connection.service';
 import { DatabaseConnection } from '../../connections/models/connection.models';
-import { CategoryTreeNode } from '../../catalog/models/catalog.models';
+import { CategoryTreeNode, PaginatedTreeResponse, TreeNodeItem } from '../../catalog/models/catalog.models';
 import { DbUserService } from '../services/db-user.service';
-import { DatabaseUserItem } from '../models/db-user.models';
+import { DatabaseUserItem, DbUserMonitorResponse } from '../models/db-user.models';
+import { UserManagementService } from '../services/user-management.service';
+import { UserItem } from '../models/access-control.models';
 import { PaginationComponent } from '../../../shared/components/pagination/pagination.component';
+import {
+  formatJalaliDisplay,
+  isoToJalaliInput,
+  jalaliInputToIso,
+  todayJalaliInput,
+} from '../../../shared/utils/jalali-date.util';
 
 export type UserFilterType = 'ALL' | 'ACTIVE';
 
@@ -41,10 +49,12 @@ export interface DbTreeCategoryNode {
 export class DbUserMonitorComponent implements OnInit {
   private readonly connectionService = inject(ConnectionService);
   private readonly dbUserService = inject(DbUserService);
+  private readonly userManagementService = inject(UserManagementService);
   private readonly route = inject(ActivatedRoute);
 
   // Notifications
   errorMessage = signal<string | null>(null);
+  successMessage = signal<string | null>(null);
 
   // Backend state
   categories = signal<CategoryTreeNode[]>([]);
@@ -60,8 +70,22 @@ export class DbUserMonitorComponent implements OnInit {
   // Tree expansion state
   expandedCategoryIds = signal<Set<string>>(new Set<string>());
 
-  // Users list state
+  // Users list & governance metadata state
+  monitorMetadata = signal<DbUserMonitorResponse | null>(null);
   users = signal<DatabaseUserItem[]>([]);
+  catalogUsers = signal<UserItem[]>([]);
+
+  // Inline Expert Assignment state (US2)
+  isEditingAssignment = signal<boolean>(false);
+  isSavingAssignment = signal<boolean>(false);
+  assignmentExpertId = signal<string | null>(null);
+  assignmentExpertName = signal<string>('');
+  assignmentJalaliDate = signal<string>('');
+
+  // Inline Per-User Description state (US3)
+  editingDescriptionUsername = signal<string | null>(null);
+  editingDescriptionText = signal<string>('');
+  savingDescriptionUsername = signal<string | null>(null);
   isLoadingUsers = signal<boolean>(false);
   isUnsupportedEngine = signal<boolean>(false);
   unsupportedEngineMessage = signal<string | null>(null);
@@ -259,7 +283,7 @@ export class DbUserMonitorComponent implements OnInit {
     return this.expandedCategoryIds().has(node.id);
   }
 
-  // Toggles expand/collapse state for a category node
+  // Toggles expand/collapse state for a category node and lazy-loads children if needed
   toggleCategory(node: DbTreeCategoryNode, event?: Event): void {
     if (event) event.stopPropagation();
     const currentlyExpanded = this.isCategoryExpanded(node);
@@ -268,8 +292,69 @@ export class DbUserMonitorComponent implements OnInit {
       next.delete(node.id);
     } else {
       next.add(node.id);
+      if (!node.isUncategorized && node.children.length === 0) {
+        const target = this.findCategoryById(this.categories(), node.id);
+        if (target && (target.has_children || (target.children_count ?? 0) > 0) && target.children.length === 0) {
+          this.connectionService
+            .getCategoryTreePage({ parent_id: node.id, node_type: 'category' })
+            .subscribe({
+              next: (res: PaginatedTreeResponse) => {
+                const childNodes = (res.items || []).map((item) => this.mapTreeItemToCategoryNode(item));
+                this.categories.update((cats) => this.attachChildrenToCategory(cats, node.id, childNodes));
+              },
+              error: () => {},
+            });
+        }
+      }
     }
     this.expandedCategoryIds.set(next);
+  }
+
+  private mapTreeItemToCategoryNode(item: TreeNodeItem): CategoryTreeNode {
+    return {
+      id: item.id,
+      name: item.name,
+      description: item.metadata?.['description'] ?? null,
+      parent_id: item.parent_id ?? null,
+      status: item.metadata?.['status'] ?? 'ACTIVE',
+      assigned_tables_count: item.metadata?.['assigned_tables_count'] ?? 0,
+      children_count: item.metadata?.['subcategories_count'] ?? item.child_count,
+      has_children: item.has_children,
+      child_count: item.child_count,
+      tables: [],
+      databases: [],
+      children: [],
+    };
+  }
+
+  private findCategoryById(nodes: CategoryTreeNode[], id: string): CategoryTreeNode | null {
+    for (const node of nodes) {
+      if (node.id === id) return node;
+      if (node.children?.length) {
+        const found = this.findCategoryById(node.children, id);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  private attachChildrenToCategory(
+    nodes: CategoryTreeNode[],
+    parentId: string,
+    children: CategoryTreeNode[]
+  ): CategoryTreeNode[] {
+    return nodes.map((node) => {
+      if (node.id === parentId) {
+        return { ...node, children };
+      }
+      if (node.children?.length) {
+        return {
+          ...node,
+          children: this.attachChildrenToCategory(node.children, parentId, children),
+        };
+      }
+      return node;
+    });
   }
 
   // Resets tree search and engine filters
@@ -337,15 +422,26 @@ export class DbUserMonitorComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadData();
+    this.loadCatalogUsers();
+  }
+
+  loadCatalogUsers(): void {
+    this.userManagementService.getUsers({ page: 1, page_size: 100, status: 'ACTIVE' }).subscribe({
+      next: (res) => this.catalogUsers.set(res?.items || []),
+      error: () => {},
+    });
   }
 
   loadData(): void {
     this.isLoadingConnections.set(true);
     forkJoin({
-      categories: this.connectionService.getCategoryTree(),
+      categoriesRes: this.connectionService.getCategoryTreePage(),
       connections: this.connectionService.getConnections(),
     }).subscribe({
-      next: ({ categories, connections }) => {
+      next: ({ categoriesRes, connections }) => {
+        const categories = Array.isArray(categoriesRes)
+          ? categoriesRes
+          : (categoriesRes?.items || []).map((item) => this.mapTreeItemToCategoryNode(item));
         this.categories.set(categories);
         this.connections.set(connections);
         this.isLoadingConnections.set(false);
@@ -386,15 +482,18 @@ export class DbUserMonitorComponent implements OnInit {
 
   loadUsers(connectionId: string): void {
     this.isLoadingUsers.set(true);
+    this.monitorMetadata.set(null);
     this.users.set([]);
     this.currentPage.set(1);
     this.isUnsupportedEngine.set(false);
     this.unsupportedEngineMessage.set(null);
     this.errorMessage.set(null);
+    this.isEditingAssignment.set(false);
 
     this.dbUserService.getDatabaseUsers(connectionId).subscribe({
-      next: (dbUsers) => {
-        this.users.set(dbUsers);
+      next: (res) => {
+        this.monitorMetadata.set(res);
+        this.users.set(res.users || []);
         this.isLoadingUsers.set(false);
       },
       error: (err) => {
@@ -423,6 +522,10 @@ export class DbUserMonitorComponent implements OnInit {
     }
   }
 
+  formatJalali(isoString: string | null | undefined): string {
+    return formatJalaliDisplay(isoString) || '—';
+  }
+
   formatDate(dateStr: string | null): string {
     if (!dateStr || dateStr.toLowerCase() === 'infinity') {
       return 'نامحدود (دائمی)';
@@ -438,6 +541,151 @@ export class DbUserMonitorComponent implements OnInit {
     } catch {
       return dateStr;
     }
+  }
+
+  startEditAssignment(): void {
+    const meta = this.monitorMetadata();
+    const conn = this.selectedConnection();
+    const expertId = meta?.assigned_expert_id ?? null;
+    const expertName = meta?.assigned_expert_name ?? '';
+    const assignedAt = meta?.assigned_at ?? null;
+
+    if (!conn) return;
+    this.assignmentExpertId.set(expertId);
+    this.assignmentExpertName.set(expertName);
+    this.assignmentJalaliDate.set(assignedAt ? isoToJalaliInput(assignedAt) : todayJalaliInput());
+    this.isEditingAssignment.set(true);
+  }
+
+  cancelEditAssignment(): void {
+    this.isEditingAssignment.set(false);
+  }
+
+  onCatalogExpertSelect(userId: string): void {
+    if (!userId) {
+      this.assignmentExpertId.set(null);
+      return;
+    }
+    const found = this.catalogUsers().find((u) => u.id === userId);
+    this.assignmentExpertId.set(userId);
+    if (found) {
+      this.assignmentExpertName.set((found.full_name || found.username).trim());
+    }
+  }
+
+  onExpertNameInput(name: string): void {
+    this.assignmentExpertName.set(name);
+    const currentId = this.assignmentExpertId();
+    if (currentId) {
+      const found = this.catalogUsers().find((u) => u.id === currentId);
+      const expected = found ? (found.full_name || found.username).trim() : '';
+      if (name.trim() !== expected) {
+        this.assignmentExpertId.set(null);
+      }
+    }
+  }
+
+  setTodayJalali(): void {
+    this.assignmentJalaliDate.set(todayJalaliInput());
+  }
+
+  saveAssignment(): void {
+    const conn = this.selectedConnection();
+    if (!conn || this.isSavingAssignment()) return;
+
+    const trimmedName = this.assignmentExpertName().trim();
+    const expertId = this.assignmentExpertId();
+    const dateInput = this.assignmentJalaliDate().trim();
+
+    let assignedAtIso: string | null = null;
+    if (expertId || trimmedName) {
+      if (dateInput) {
+        assignedAtIso = jalaliInputToIso(dateInput);
+        if (!assignedAtIso) {
+          this.showError('فرمت تاریخ شمسی نامعتبر است. لطفاً تاریخ را به صورت YYYY/MM/DD وارد کنید.');
+          return;
+        }
+      }
+    }
+
+    this.isSavingAssignment.set(true);
+    this.dbUserService
+      .updateConnectionAssignment(conn.id, {
+        assigned_expert_id: expertId,
+        assigned_expert_name: trimmedName || null,
+        assigned_at: assignedAtIso,
+      })
+      .subscribe({
+        next: (res) => {
+          this.isSavingAssignment.set(false);
+          this.isEditingAssignment.set(false);
+          this.monitorMetadata.update((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  assigned_expert_id: res.assigned_expert_id,
+                  assigned_expert_name: res.assigned_expert_name,
+                  assigned_at: res.assigned_at,
+                }
+              : prev
+          );
+          this.showSuccess('اطلاعات کارشناس مسئول پایگاه داده با موفقیت ذخیره شد.');
+        },
+        error: (err) => {
+          this.isSavingAssignment.set(false);
+          this.showError('خطا در ذخیره اطلاعات کارشناس مسئول: ' + (err.error?.detail || err.message));
+        },
+      });
+  }
+
+  clearAssignment(): void {
+    this.assignmentExpertId.set(null);
+    this.assignmentExpertName.set('');
+    this.assignmentJalaliDate.set('');
+    this.saveAssignment();
+  }
+
+  startEditDescription(user: DatabaseUserItem): void {
+    this.editingDescriptionUsername.set(user.username);
+    this.editingDescriptionText.set(user.description ?? '');
+  }
+
+  cancelEditDescription(): void {
+    this.editingDescriptionUsername.set(null);
+    this.editingDescriptionText.set('');
+  }
+
+  saveDescription(user: DatabaseUserItem): void {
+    const conn = this.selectedConnection();
+    if (!conn || this.savingDescriptionUsername()) return;
+
+    const textVal = this.editingDescriptionText().trim();
+    const payloadDesc = textVal.length > 0 ? textVal : null;
+
+    this.savingDescriptionUsername.set(user.username);
+    this.dbUserService
+      .updateDbUserDescription(conn.id, user.username, payloadDesc)
+      .subscribe({
+        next: (res) => {
+          this.savingDescriptionUsername.set(null);
+          this.editingDescriptionUsername.set(null);
+          this.users.update((list) =>
+            list.map((u) =>
+              u.username === user.username ? { ...u, description: res.description } : u
+            )
+          );
+          this.showSuccess(`توضیحات کاربر '${user.username}' با موفقیت ذخیره شد.`);
+        },
+        error: (err) => {
+          this.savingDescriptionUsername.set(null);
+          this.showError('خطا در ذخیره توضیحات کاربر: ' + (err.error?.detail || err.message));
+        },
+      });
+  }
+
+  private showSuccess(msg: string): void {
+    this.successMessage.set(msg);
+    setTimeout(() => this.successMessage.set(null), 5000);
   }
 
   private showError(msg: string): void {

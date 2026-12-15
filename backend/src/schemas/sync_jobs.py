@@ -95,10 +95,26 @@ class SyncJobQueueItem(SyncJobResponse):
     model_config = ConfigDict(from_attributes=True)
 
 
+class ScheduledSyncItem(BaseModel):
+    id: uuid.UUID
+    connection_id: uuid.UUID
+    connection_name: Optional[str] = None
+    engine_type: Optional[str] = None
+    cron_expression: str
+    is_enabled: bool = True
+    next_run_at: Optional[datetime] = None
+    last_run_at: Optional[datetime] = None
+    last_run_status: Optional[str] = None
+    circuit_state: str = "CLOSED"
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class SyncQueueStatusResponse(BaseModel):
     worker_online: bool
     running_jobs: List[SyncJobQueueItem]
     queued_jobs: List[SyncJobQueueItem]
+    scheduled_jobs: List[ScheduledSyncItem] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 

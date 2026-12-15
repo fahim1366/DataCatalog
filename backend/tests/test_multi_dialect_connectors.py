@@ -130,6 +130,9 @@ async def test_mssql_test_connection_success():
     # Execute @@VERSION query
     mock_cursor = MagicMock()
     mock_cursor.fetchone.return_value = ("Microsoft SQL Server 2022 - 16.0.1000", "sales_db")
+    mock_cursor.mappings.return_value.all.return_value = [
+        {"server_version": "Microsoft SQL Server 2022 - 16.0.1000", "current_database": "sales_db"}
+    ]
     mock_conn.execute.return_value = mock_cursor
 
     connector = MSSQLConnector({"host": "localhost", "port": 1433, "database": "sales_db"})
@@ -151,6 +154,11 @@ async def test_mssql_discover_databases():
 
     mock_cursor = MagicMock()
     mock_cursor.fetchall.return_value = [("sales_db",), ("hr_db",), ("analytics",)]
+    mock_cursor.mappings.return_value.all.return_value = [
+        {"name": "sales_db"},
+        {"name": "hr_db"},
+        {"name": "analytics"},
+    ]
     mock_conn.execute.return_value = mock_cursor
 
     connector = MSSQLConnector({"host": "localhost", "port": 1433})
@@ -526,6 +534,9 @@ async def test_collation_extractions():
     mock_engine.connect.return_value.__aenter__.return_value = mock_conn
     mock_cur = MagicMock()
     mock_cur.fetchone.return_value = ("SQL_Latin1_General_CP1_CI_AS",)
+    mock_cur.mappings.return_value.all.return_value = [
+        {"collation_name": "SQL_Latin1_General_CP1_CI_AS"}
+    ]
     mock_conn.execute.return_value = mock_cur
 
     mssql = MSSQLConnector({"host": "localhost", "port": 1433})

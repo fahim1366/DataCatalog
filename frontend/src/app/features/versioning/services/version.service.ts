@@ -7,7 +7,11 @@ import {
   TableVersionItem,
   VersionDiffResponse,
 } from '../models/version.models';
-import { CategoryTreeNode } from '../../catalog/models/catalog.models';
+import {
+  CategoryTreeNode,
+  PaginatedTreeResponse,
+  unwrapCategoryTreeResponse,
+} from '../../catalog/models/catalog.models';
 import { DatabaseConnection } from '../../connections/models/connection.models';
 
 @Injectable({
@@ -37,7 +41,9 @@ export class VersionService {
    * Retrieves hierarchical category tree with assigned databases.
    */
   getCategoryTree(): Observable<CategoryTreeNode[]> {
-    return this.http.get<CategoryTreeNode[]>('/api/v1/categories/tree');
+    return this.http
+      .get<PaginatedTreeResponse | CategoryTreeNode[]>('/api/v1/categories/tree')
+      .pipe(map((res) => unwrapCategoryTreeResponse(res)));
   }
 
   /**

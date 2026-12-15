@@ -9,7 +9,7 @@ import { ConnectionService } from '../../connections/services/connection.service
 import { DbUserService } from '../services/db-user.service';
 import { DatabaseConnection } from '../../connections/models/connection.models';
 import { CategoryTreeNode } from '../../catalog/models/catalog.models';
-import { DatabaseUserItem } from '../models/db-user.models';
+import { DatabaseUserItem, DbUserMonitorResponse } from '../models/db-user.models';
 import { RbacService } from '../../../core/auth/rbac.service';
 
 describe('DbUserMonitorComponent (Hierarchical Category Tree & Clarified User Filters)', () => {
@@ -92,6 +92,7 @@ describe('DbUserMonitorComponent (Hierarchical Category Tree & Clarified User Fi
       connection_limit: 50,
       valid_until: 'infinity',
       active_sessions: 3,
+      description: 'کاربر سرویس فروش',
     },
     {
       oid: '1002',
@@ -104,6 +105,7 @@ describe('DbUserMonitorComponent (Hierarchical Category Tree & Clarified User Fi
       connection_limit: 10,
       valid_until: '2027-01-01',
       active_sessions: 1,
+      description: null,
     },
     {
       oid: '1003',
@@ -116,8 +118,21 @@ describe('DbUserMonitorComponent (Hierarchical Category Tree & Clarified User Fi
       connection_limit: -1,
       valid_until: null,
       active_sessions: 0,
+      description: null,
     },
   ];
+
+  const mockMonitorResponse: DbUserMonitorResponse = {
+    connection_id: 'conn-1',
+    server_host: '192.168.1.10',
+    server_port: 5432,
+    engine_type: 'POSTGRESQL',
+    database_name: 'sales_db',
+    assigned_expert_id: 'exp-1',
+    assigned_expert_name: 'علی رضایی',
+    assigned_at: '2026-12-13T10:00:00Z',
+    users: mockUsers,
+  };
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
@@ -140,8 +155,9 @@ describe('DbUserMonitorComponent (Hierarchical Category Tree & Clarified User Fi
     dbUserService = TestBed.inject(DbUserService);
 
     vi.spyOn(connectionService, 'getCategoryTree').mockReturnValue(of(mockCategoryTree));
+    vi.spyOn(connectionService, 'getCategoryTreePage').mockReturnValue(of(mockCategoryTree as any));
     vi.spyOn(connectionService, 'getConnections').mockReturnValue(of(mockConnections));
-    vi.spyOn(dbUserService, 'getDatabaseUsers').mockReturnValue(of(mockUsers));
+    vi.spyOn(dbUserService, 'getDatabaseUsers').mockReturnValue(of(mockMonitorResponse));
 
     fixture = TestBed.createComponent(DbUserMonitorComponent);
     component = fixture.componentInstance;
@@ -257,6 +273,7 @@ describe('DbUserMonitorComponent (Hierarchical Category Tree & Clarified User Fi
       connection_limit: 10,
       valid_until: 'infinity',
       active_sessions: 0,
+      description: null,
     }));
     component.users.set(manyUsers);
     component.pageSize.set(10);
@@ -309,9 +326,140 @@ describe('DbUserMonitorComponent (Hierarchical Category Tree & Clarified User Fi
     const headers = Array.from(compiled.querySelectorAll('table.data-table thead th')).map(
       (th) => th.textContent?.trim()
     );
-    expect(headers.length).toBe(6);
+    expect(headers.length).toBe(7);
+    expect(headers).toContain('توضیحات');
     expect(headers).not.toContain('عملیات');
     expect(compiled.querySelector('.actions-group')).toBeNull();
     expect(compiled.querySelector('.modal-backdrop')).toBeNull();
+  });
+
+  it('should consume paginated { items, next_cursor, has_more } from /api/v1/categories/tree and lazy-load children on toggleCategory()', () => {
+    const getCategoryTreePageSpy = vi
+      .spyOn(connectionService, 'getCategoryTreePage')
+      .mockImplementation((opts?: { parent_id?: string }) => {
+        if (!opts?.parent_id) {
+          return of({
+            items: [
+              {
+                id: 'root-cat-1',
+                node_type: 'category',
+                name: 'Root Cat',
+                parent_id: null,
+                has_children: true,
+                child_count: 1,
+                metadata: { status: 'ACTIVE', description: 'Root', subcategories_count: 1 },
+              },
+            ],
+            next_cursor: null,
+            has_more: false,
+          });
+        }
+        return of({
+          items: [
+            {
+              id: 'child-cat-1',
+              node_type: 'category',
+              name: 'Child Cat',
+              parent_id: 'root-cat-1',
+              has_children: false,
+              child_count: 0,
+              metadata: { status: 'ACTIVE', description: 'Child', subcategories_count: 0 },
+            },
+          ],
+          next_cursor: null,
+          has_more: false,
+        });
+      });
+
+    component.loadData();
+    expect(component.categories().length).toBe(1);
+    expect(component.categories()[0].id).toBe('root-cat-1');
+
+    // Collapse then expand to trigger lazy-load of children
+    const rootNode = component.displayTree()[0];
+    component.toggleCategory(rootNode); // collapse (since root auto-expanded)
+    component.toggleCategory(rootNode); // expand -> should lazy-load children
+
+    expect(getCategoryTreePageSpy).toHaveBeenCalledWith({
+      parent_id: 'root-cat-1',
+      node_type: 'category',
+    });
+    expect(component.categories()[0].children.length).toBe(1);
+    expect(component.categories()[0].children[0].name).toBe('Child Cat');
+  });
+
+  it('US1: displays server host:port, engine_type, expert & Jalali date in banner and descriptions column in table', () => {
+    component.selectConnection(mockConnections[0]);
+    fixture.detectChanges();
+
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.textContent).toContain('نام سرور پایگاه داده');
+    expect(el.textContent).toContain('192.168.1.10:5432');
+    expect(el.textContent).toContain('نوع پایگاه داده');
+    expect(el.textContent).toContain('POSTGRESQL');
+    expect(el.textContent).toContain('علی رضایی');
+    expect(el.textContent).toContain('توضیحات');
+    expect(el.textContent).toContain('کاربر سرویس فروش');
+  });
+
+  it('US2: saves inline expert assignment and Jalali date via PATCH /assignment and shows Persian alert', () => {
+    const patchSpy = vi
+      .spyOn(dbUserService, 'updateConnectionAssignment')
+      .mockReturnValue(
+        of({
+          connection_id: 'conn-1',
+          assigned_expert_id: null,
+          assigned_expert_name: 'مهندس کریمی',
+          assigned_at: '2026-12-13T00:00:00.000Z',
+        })
+      );
+
+    component.selectConnection(mockConnections[0]);
+    fixture.detectChanges();
+
+    component.startEditAssignment();
+    component.assignmentExpertId.set(null);
+    component.assignmentExpertName.set('مهندس کریمی');
+    component.assignmentJalaliDate.set('1405/09/22');
+    component.saveAssignment();
+    fixture.detectChanges();
+
+    expect(patchSpy).toHaveBeenCalledWith('conn-1', {
+      assigned_expert_id: null,
+      assigned_expert_name: 'مهندس کریمی',
+      assigned_at: '2026-12-13T00:00:00.000Z',
+    });
+    expect(component.successMessage()).toContain('ذخیره');
+    expect(component.monitorMetadata()?.assigned_expert_name).toBe('مهندس کریمی');
+  });
+
+  it('US3: edits and saves per-user description inline via PATCH /db-users/{username}/description', () => {
+    const descSpy = vi
+      .spyOn(dbUserService, 'updateDbUserDescription')
+      .mockReturnValue(
+        of({
+          connection_id: 'conn-1',
+          db_username: 'app_sales_writer',
+          description: 'حساب سرویس به‌روزرسانی شده',
+          updated_by_id: 'admin-1',
+          updated_at: '2026-12-13T12:00:00Z',
+        })
+      );
+
+    component.selectConnection(mockConnections[0]);
+    fixture.detectChanges();
+
+    component.startEditDescription(mockUsers[0]);
+    component.editingDescriptionText.set('حساب سرویس به‌روزرسانی شده');
+    component.saveDescription(mockUsers[0]);
+    fixture.detectChanges();
+
+    expect(descSpy).toHaveBeenCalledWith(
+      'conn-1',
+      'app_sales_writer',
+      'حساب سرویس به‌روزرسانی شده'
+    );
+    expect(component.users()[0].description).toBe('حساب سرویس به‌روزرسانی شده');
+    expect(component.successMessage()).toContain('توضیحات');
   });
 });

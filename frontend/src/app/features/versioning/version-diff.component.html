@@ -86,7 +86,7 @@
                     class="tree-category-btn"
                     (click)="toggleCategory(cat.id)"
                   >
-                    <span class="cat-chevron">{{ isCategoryExpanded(cat.id) ? '▾' : '◂' }}</span>
+                    <span class="cat-chevron"><i [class]="isCategoryExpanded(cat.id) ? 'pi pi-chevron-down' : 'pi pi-chevron-left'"></i></span>
                     <span class="cat-name">{{ cat.name }}</span>
                     <span class="cat-count">{{ cat.totalDatabasesCount }}</span>
                   </button>
@@ -203,7 +203,7 @@
                 (click)="triggerDatabaseComparison()"
                 [disabled]="isLoadingDbDiff() || !selectedV1Ts() || !selectedV2Ts()"
               >
-                🔄 مقایسه تغییرات
+                <i class="pi pi-refresh"></i> مقایسه تغییرات
               </button>
             </div>
           </div>
@@ -215,7 +215,7 @@
             </div>
           } @else if (dbErrorMessage()) {
             <div class="diff-error-banner" role="alert">
-              <span class="error-icon">⚠</span>
+              <span class="error-icon"><i class="pi pi-exclamation-triangle"></i></span>
               <span>{{ dbErrorMessage() }}</span>
             </div>
           } @else if (snapshotPoints().length === 0) {
@@ -247,7 +247,7 @@
             <!-- Expandable Changed Tables List -->
             @if (filteredDbDiffTables().length === 0) {
               <div class="diff-empty-state">
-                <div class="empty-icon">✓</div>
+                <div class="empty-icon"><i class="pi pi-check"></i></div>
                 <h4>تغییری بین دو زمان انتخاب‌شده یافت نشد</h4>
                 <p>ساختار جداول مجاز در هر دو نقطه زمانی یکسان است.</p>
               </div>
@@ -273,7 +273,7 @@
                         (click)="toggleTableExpand(tbl.table_id)"
                       >
                         <td class="col-expand">
-                          <span class="expand-chevron">{{ isTableExpanded(tbl.table_id) ? '▾' : '▸' }}</span>
+                          <span class="expand-chevron"><i [class]="isTableExpanded(tbl.table_id) ? 'pi pi-chevron-down' : 'pi pi-chevron-left'"></i></span>
                         </td>
                         <td class="mono-font">{{ tbl.schema_name }}</td>
                         <td class="mono-font cell-name">{{ tbl.table_name }}</td>
@@ -348,7 +348,7 @@
                                             <span class="attribute-diff-chip">
                                               <span class="attr-name">{{ attr.attribute }}:</span>
                                               <span class="old-attr">{{ attr.v1_val ?? 'null' }}</span>
-                                              <span class="attr-arrow">➔</span>
+                                              <span class="attr-arrow"><i class="pi pi-arrow-left"></i></span>
                                               <span class="new-attr">{{ attr.v2_val ?? 'null' }}</span>
                                             </span>
                                           }
@@ -426,7 +426,7 @@
           (click)="triggerComparison()"
           [disabled]="isLoading()"
         >
-          🔄 مقایسه تغییرات
+          <i class="pi pi-refresh"></i> مقایسه تغییرات
         </button>
       </div>
     </div>
@@ -441,7 +441,7 @@
 
   @if (errorMessage()) {
     <div class="diff-error-banner" role="alert">
-      <span class="error-icon">⚠</span>
+      <span class="error-icon"><i class="pi pi-exclamation-triangle"></i></span>
       <span>{{ errorMessage() }}</span>
     </div>
   }
@@ -456,7 +456,7 @@
             <span class="chip-label">مبدا (Base):</span>
             <strong>Version {{ diff.v1_num }}</strong>
           </span>
-          <span class="version-arrow">➔</span>
+          <span class="version-arrow"><i class="pi pi-arrow-left"></i></span>
           <span class="version-chip target-version">
             <span class="chip-label">هدف (Target):</span>
             <strong>Version {{ diff.v2_num }}</strong>
@@ -505,7 +505,7 @@
     @if (syncJobId()) {
       <div class="sync-job-linkage-banner" dir="rtl">
         <div class="linkage-content">
-          <span class="linkage-icon">⚡</span>
+          <span class="linkage-icon"><i class="pi pi-bolt"></i></span>
           <div class="linkage-text">
             <strong>منشأ تغییرات: همگام‌سازی خودکار دیتابیس</strong>
             <span>این مقایسه نسخه، تغییرات ساختاری DDL اعمال‌شده توسط جاب همگام‌سازی <code class="mono-font">{{ syncJobId()?.substring(0, 8) }}</code> را نمایش می‌دهد.</span>
@@ -516,7 +516,7 @@
 
     @if (isEmpty()) {
       <div class="diff-empty-state">
-        <div class="empty-icon">✓</div>
+        <div class="empty-icon"><i class="pi pi-check"></i></div>
         <h4>تغییری در ساختار اسکیما یافت نشد (No schema changes detected)</h4>
         <p>ساختار ستون‌ها و مشخصات در هر دو نسخه Version {{ diff.v1_num }} و Version {{ diff.v2_num }} کاملاً یکسان است.</p>
       </div>
@@ -593,7 +593,7 @@
                             <span class="attribute-diff-chip">
                               <span class="attr-name">{{ attr.attribute }}:</span>
                               <span class="old-attr">{{ attr.v1_val ?? 'null' }}</span>
-                              <span class="attr-arrow">➔</span>
+                              <span class="attr-arrow"><i class="pi pi-arrow-left"></i></span>
                               <span class="new-attr">{{ attr.v2_val ?? 'null' }}</span>
                             </span>
                           }
@@ -717,7 +717,7 @@
                             <span class="attribute-diff-chip">
                               <span class="attr-name">{{ attr.attribute }}:</span>
                               <span class="old-attr">{{ attr.v1_val ?? 'null' }}</span>
-                              <span class="attr-arrow">➔</span>
+                              <span class="attr-arrow"><i class="pi pi-arrow-left"></i></span>
                               <span class="new-attr">{{ attr.v2_val ?? 'null' }}</span>
                             </span>
                           }

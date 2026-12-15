@@ -5,7 +5,7 @@
       <div class="modal-header">
         <div class="header-titles">
           <div class="diag-modal-title">
-            <span class="header-icon">🔍</span>
+            <span class="header-icon"><i class="pi pi-search"></i></span>
             <h3>
               تشخیص و خطایابی همگام‌سازی:
               {{ jobDetail()?.connection_name || "جاب بدون نام" }}
@@ -23,7 +23,7 @@
             >
           </div>
         </div>
-        <button class="btn-close" (click)="close()" aria-label="بستن">✕</button>
+        <button class="btn-close" (click)="close()" aria-label="بستن"><i class="pi pi-times"></i></button>
       </div>
 
       <!-- Modal Body -->
@@ -35,7 +35,7 @@
           </div>
         } @else if (errorMessage()) {
           <div class="error-banner">
-            <span class="error-icon">⚠️</span>
+            <span class="error-icon"><i class="pi pi-exclamation-triangle"></i></span>
             <span>{{ errorMessage() }}</span>
           </div>
         } @else if (jobDetail(); as job) {
@@ -91,7 +91,7 @@
                   <div class="failed-schema-item">
                     <div class="schema-header">
                       <span class="schema-name mono-font"
-                        >📁 اسکیما: {{ fs.schema }}</span
+                        ><i class="pi pi-folder"></i> اسکیما: {{ fs.schema }}</span
                       >
                       @if (fs.code) {
                         <span class="error-code-badge mono-font"
@@ -118,9 +118,9 @@
                 (click)="copyErrorTrace()"
               >
                 @if (copied()) {
-                  <span>✓ کپی شد!</span>
+                  <span><i class="pi pi-check"></i> کپی شد!</span>
                 } @else {
-                  <span>📋 کپی ردپای خطا</span>
+                  <span><i class="pi pi-copy"></i> کپی ردپای خطا</span>
                 }
               </button>
             </div>

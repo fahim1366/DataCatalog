@@ -8,10 +8,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.src.api.dependencies.rbac import UserContext, get_current_user
+from backend.src.api.dependencies.rbac import UserContext, get_current_user, user_rule_matches
 from backend.src.core.database import get_db_session
 from backend.src.models.audit import AuditLog
-from backend.src.models.identity import Role, User, UserRole
+from backend.src.models.identity import Group, GroupRole, Role, User, UserGroup, UserRole
 from backend.src.models.rbac import (
     EntityType,
     PermissionAction,
@@ -55,61 +55,55 @@ class AuthResponse(BaseModel):
 async def resolve_effective_permissions(
     session: AsyncSession,
     user: User,
-    role_ids: List[uuid.UUID],
-    role_names: List[str],
+    role_ids: Optional[List[uuid.UUID]] = None,
+    role_names: Optional[List[str]] = None,
+    user_ctx: Optional[UserContext] = None,
 ) -> List[str]:
     """
-    Computes effective uppercase permission action strings for an authenticated user.
+    Computes effective uppercase permission action strings for an authenticated user
+    by querying PermissionRule via unified user_rule_matches(user_ctx) with DENY precedence.
     SuperAdmin receives all permissions unconditionally.
     """
     if user.is_superadmin:
         return [action.value for action in PermissionAction]
 
-    perms = set()
+    if user_ctx is None:
+        direct_roles = list(role_ids or [])
+        groups_stmt = (
+            select(UserGroup.group_id)
+            .join(Group, Group.id == UserGroup.group_id)
+            .where(UserGroup.user_id == user.id, Group.is_active == True)
+        )
+        group_ids = list((await session.execute(groups_stmt)).scalars().all())
+        group_role_ids: List[uuid.UUID] = []
+        if group_ids:
+            group_roles_stmt = select(GroupRole.role_id).where(GroupRole.group_id.in_(group_ids))
+            group_role_ids = list((await session.execute(group_roles_stmt)).scalars().all())
+        all_role_ids = list(set(direct_roles + group_role_ids))
+        user_ctx = UserContext(
+            user=user,
+            role_ids=all_role_ids,
+            is_superadmin=False,
+            group_ids=group_ids,
+            direct_role_ids=direct_roles,
+        )
 
-    # Apply standard role defaults
-    for r in role_names:
-        norm = r.upper().replace("_", "").replace("-", "")
-        if "STEWARD" in norm:
-            perms.update([
-                PermissionAction.VIEW_METADATA.value,
-                PermissionAction.EDIT_DESCRIPTION.value,
-                PermissionAction.MANAGE_TAGS.value,
-                PermissionAction.EXPORT_REPORTS.value,
-            ])
-        elif "ANALYST" in norm or "VIEWER" in norm:
-            perms.update([
-                PermissionAction.VIEW_METADATA.value,
-                PermissionAction.EXPORT_REPORTS.value,
-            ])
-        elif "ADMIN" in norm:
-            perms.update([a.value for a in PermissionAction])
+    stmt = select(PermissionRule).where(user_rule_matches(user_ctx))
+    rules = (await session.execute(stmt)).scalars().all()
 
-    # Evaluate dynamic database rules
-    if role_ids:
-        stmt = select(PermissionRule).where(PermissionRule.role_id.in_(role_ids))
-        res = await session.execute(stmt)
-        rules = res.scalars().all()
-        for rule in rules:
-            if rule.effect == PermissionEffect.ALLOW:
-                perms.add(rule.action.value)
-            elif rule.effect == PermissionEffect.DENY and rule.resource_type == ResourceType.GLOBAL:
-                perms.discard(rule.action.value)
-
-    # Evaluate direct user rules
-    user_rules_stmt = select(PermissionRule).where(PermissionRule.user_id == user.id)
-    user_rules_res = await session.execute(user_rules_stmt)
-    user_rules = user_rules_res.scalars().all()
-    for rule in user_rules:
+    allowed: set[str] = set()
+    denied: set[str] = set()
+    for rule in rules:
         if rule.effect == PermissionEffect.ALLOW:
-            perms.add(rule.action.value)
-        elif rule.effect == PermissionEffect.DENY and rule.resource_type == ResourceType.GLOBAL:
-            perms.discard(rule.action.value)
+            allowed.add(rule.action.value)
+        elif rule.effect == PermissionEffect.DENY:
+            if rule.resource_type == ResourceType.GLOBAL or rule.action not in (
+                PermissionAction.VIEW_METADATA,
+                PermissionAction.EDIT_DESCRIPTION,
+            ):
+                denied.add(rule.action.value)
 
-    if not perms:
-        perms.add(PermissionAction.VIEW_METADATA.value)
-
-    return sorted(list(perms))
+    return sorted(allowed - denied)
 
 
 @router.post(
@@ -240,7 +234,7 @@ async def get_current_user_profile(
     """
     roles = await auth_service.get_user_roles(db, user_ctx.user_id)
     permissions = await resolve_effective_permissions(
-        db, user_ctx.user, user_ctx.role_ids, roles
+        db, user_ctx.user, user_ctx.role_ids, roles, user_ctx=user_ctx
     )
 
     return AuthUserContext(

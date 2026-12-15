@@ -1,10 +1,10 @@
-<div class="virtual-scroll-container">
+<div class="virtual-scroll-container" dir="rtl">
   @if (items().length > 0) {
     <div class="table-header">
-      <div class="col-name">Table Name</div>
-      <div class="col-hierarchy">Database / Schema</div>
-      <div class="col-desc">Description</div>
-      <div class="col-status">Status</div>
+      <div class="col-name">نام جدول</div>
+      <div class="col-hierarchy">پایگاه داده / اسکیما</div>
+      <div class="col-desc">توضیحات</div>
+      <div class="col-status">وضعیت</div>
     </div>
 
     <cdk-virtual-scroll-viewport
@@ -26,8 +26,8 @@
         <div class="col-hierarchy">
           {{ table.database_name }} / {{ table.schema_name }}
         </div>
-        <div class="col-desc" [title]="table.effective_description || 'No description provided'">
-          {{ table.effective_description || 'No description provided' }}
+        <div class="col-desc" [title]="table.effective_description || 'توضیحاتی ثبت نشده است'">
+          {{ table.effective_description || 'توضیحاتی ثبت نشده است' }}
         </div>
         <div class="col-status">
           <span
@@ -42,13 +42,13 @@
     </cdk-virtual-scroll-viewport>
   } @else if (!store.isLoading()) {
     <div class="empty-catalog-state">
-      <p>No catalog items found.</p>
+      <p>موردی یافت نشد.</p>
     </div>
   }
 
   @if (store.isLoading()) {
     <div class="loading-catalog-indicator">
-      <span>Loading catalog items...</span>
+      <span>در حال بارگذاری اقلام کاتالوگ...</span>
     </div>
   }
 </div>

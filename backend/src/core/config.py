@@ -24,10 +24,16 @@ class Settings(BaseSettings):
     # Security & Cryptography
     CATALOG_MASTER_KEK: str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
     ENCRYPTION_KEY: Optional[str] = None
+    ENVELOPE_MASTER_KEK: Optional[str] = None
     JWT_SECRET_KEY: str = "change-this-in-production-to-a-secure-jwt-secret-key"
     SECRET_KEY: Optional[str] = None
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+
+    # Export Storage
+    EXPORT_STORAGE_DIR: str = "/var/lib/datacatalog/exports"
+    KNOWLEDGE_STORAGE_DIR: str = "/var/lib/datacatalog/knowledge"
+    KNOWLEDGE_MAX_FILE_SIZE_BYTES: int = 20 * 1024 * 1024
 
     # Redis & Celery Distributed Broker Configuration
     REDIS_URL: str = "redis://redis:6379/0"
@@ -38,7 +44,7 @@ class Settings(BaseSettings):
     OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
     OLLAMA_LLM_MODEL: str = "qwen2.5:7b"
     OLLAMA_EMBED_MODEL: str = "bge-m3"
-    OLLAMA_TIMEOUT_SECONDS: float = 180.0
+    OLLAMA_TIMEOUT_SECONDS: float = 300.0
     AI_SAMPLING_ENABLED: bool = True
     AI_SAMPLE_ROWS_LIMIT: int = 5
 
@@ -56,10 +62,15 @@ class Settings(BaseSettings):
         else:
             self.SECRET_KEY = self.JWT_SECRET_KEY
 
-        if self.ENCRYPTION_KEY:
+        if self.ENVELOPE_MASTER_KEK:
+            self.CATALOG_MASTER_KEK = self.ENVELOPE_MASTER_KEK
+            self.ENCRYPTION_KEY = self.ENVELOPE_MASTER_KEK
+        elif self.ENCRYPTION_KEY:
             self.CATALOG_MASTER_KEK = self.ENCRYPTION_KEY
+            self.ENVELOPE_MASTER_KEK = self.ENCRYPTION_KEY
         else:
             self.ENCRYPTION_KEY = self.CATALOG_MASTER_KEK
+            self.ENVELOPE_MASTER_KEK = self.CATALOG_MASTER_KEK
 
         env = (self.ENVIRONMENT or "").strip().lower()
         if env in ("production", "prod"):

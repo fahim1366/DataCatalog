@@ -1,6 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideRouter } from '@angular/router';
 import { By } from '@angular/platform-browser';
 import { signal } from '@angular/core';
 import { AiCopilotDrawerComponent } from './ai-copilot-drawer.component';
@@ -21,6 +22,7 @@ describe('AiCopilotDrawerComponent', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
+        provideRouter([]),
         {
           provide: RbacService,
           useValue: {

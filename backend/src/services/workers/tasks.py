@@ -530,3 +530,331 @@ test_connection_task = celery_app.task(
     bind=True,
 )(probe_connection_task_fn)
 test_connection_task.__test__ = False
+
+
+async def generate_catalog_export_async(job_id: str) -> Dict[str, Any]:
+    """Executes an AsyncJob catalog export using streaming RBAC-filtered output."""
+    from datetime import timedelta
+    from pathlib import Path
+    from backend.src.api.dependencies.rbac import UserContext
+    from backend.src.core.config import settings
+    from backend.src.models.async_jobs import AsyncJob, AsyncJobStatus
+    from backend.src.models.identity import Group, GroupRole, User, UserGroup, UserRole
+    from backend.src.services.reporting.report_service import report_service
+
+    job_uuid = uuid.UUID(job_id)
+    async with get_session_context() as sess:
+        job = await sess.get(AsyncJob, job_uuid)
+        if job is None:
+            return {"success": False, "error": "AsyncJob not found"}
+
+        job.status = AsyncJobStatus.RUNNING
+        await sess.commit()
+
+        try:
+            user = await sess.get(User, job.created_by_user_id)
+            if user is None:
+                raise ValueError("Job owner user not found")
+
+            direct_roles = list((await sess.execute(select(UserRole.role_id).where(UserRole.user_id == user.id))).scalars().all())
+            group_ids = list(
+                (
+                    await sess.execute(
+                        select(UserGroup.group_id)
+                        .join(Group, Group.id == UserGroup.group_id)
+                        .where(UserGroup.user_id == user.id, Group.is_active == True)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            group_roles: List[uuid.UUID] = []
+            if group_ids:
+                group_roles = list(
+                    (await sess.execute(select(GroupRole.role_id).where(GroupRole.group_id.in_(group_ids))))
+                    .scalars()
+                    .all()
+                )
+
+            user_ctx = UserContext(
+                user=user,
+                role_ids=list(set(direct_roles + group_roles)),
+                is_superadmin=user.is_superadmin,
+                group_ids=group_ids,
+                direct_role_ids=direct_roles,
+            )
+
+            params = job.params_json or {}
+            fmt = str(params.get("format", "xlsx")).lower()
+            raw_conn_ids = params.get("connection_ids") or []
+            conn_ids = [uuid.UUID(cid) for cid in raw_conn_ids if cid]
+            if not conn_ids and params.get("connection_id"):
+                conn_ids = [uuid.UUID(params["connection_id"])]
+            schema_id = uuid.UUID(params["schema_id"]) if params.get("schema_id") else None
+            exclude_low_rows = bool(params.get("exclude_low_row_tables", False))
+
+            out_path = Path(settings.EXPORT_STORAGE_DIR) / f"{job.id}.{fmt}"
+
+            async def _on_progress(curr: int) -> None:
+                job.progress_current = curr
+                await sess.flush()
+
+            total_rows = await report_service.generate_styled_executive_export(
+                session=sess,
+                user_ctx=user_ctx,
+                export_format=fmt,
+                output_path=out_path,
+                connection_ids=conn_ids or None,
+                schema_id=schema_id,
+                exclude_low_row_tables=exclude_low_rows,
+                on_progress=_on_progress,
+            )
+
+            job.status = AsyncJobStatus.COMPLETED
+            job.progress_current = total_rows
+            job.progress_total = total_rows
+            job.result_path = str(out_path)
+            job.result_meta_json = {"format": fmt, "row_count": total_rows}
+            job.expires_at = datetime.now(timezone.utc) + timedelta(hours=24)
+            await sess.commit()
+            return {"success": True, "job_id": str(job.id), "row_count": total_rows}
+        except Exception as exc:
+            job.status = AsyncJobStatus.FAILED
+            job.error_message = str(exc)
+            await sess.commit()
+            logger.error("Catalog export job %s failed: %s", job_id, exc)
+            return {"success": False, "job_id": str(job.id), "error": str(exc)}
+
+
+@celery_app.task(
+    name="backend.src.services.workers.tasks.generate_catalog_export_task",
+    acks_late=True,
+    bind=True,
+)
+def generate_catalog_export_task(self, job_id: str) -> Dict[str, Any]:
+    """Celery task for streaming catalog exports on metadata.bulk."""
+    return _run_coroutine(generate_catalog_export_async(job_id))
+
+
+async def cleanup_expired_exports_async(session: AsyncSession) -> int:
+    """Deletes expired export files from disk and marks AsyncJob records EXPIRED."""
+    from pathlib import Path
+    from backend.src.models.async_jobs import AsyncJob, AsyncJobStatus, AsyncJobType
+
+    now = datetime.now(timezone.utc)
+    stmt = select(AsyncJob).where(
+        AsyncJob.job_type == AsyncJobType.CATALOG_EXPORT,
+        AsyncJob.status == AsyncJobStatus.COMPLETED,
+        AsyncJob.expires_at != None,
+        AsyncJob.expires_at < now,
+    )
+    expired_jobs = list((await session.execute(stmt)).scalars().all())
+    cleaned = 0
+    for job in expired_jobs:
+        if job.result_path:
+            p = Path(job.result_path)
+            if p.exists():
+                try:
+                    p.unlink()
+                except OSError as exc:
+                    logger.warning("Failed to remove expired export file %s: %s", p, exc)
+        job.status = AsyncJobStatus.EXPIRED
+        cleaned += 1
+    await session.flush()
+    return cleaned
+
+
+@celery_app.task(
+    name="backend.src.services.workers.tasks.cleanup_expired_exports_task",
+    acks_late=True,
+    bind=True,
+)
+def cleanup_expired_exports_task(self) -> Dict[str, Any]:
+    """Hourly Celery beat task to clean up expired export artifacts."""
+    async def _run() -> int:
+        async with get_session_context() as sess:
+            count = await cleanup_expired_exports_async(sess)
+            await sess.commit()
+            return count
+
+    return {"cleaned": _run_coroutine(_run())}
+
+
+async def generate_ai_descriptions_async(
+    job_id: str,
+    use_knowledge_docs: Optional[bool] = None,
+) -> Dict[str, Any]:
+    """Generates AI descriptions for a CatalogTable and its columns, updating AsyncJob progress and AuditLog."""
+    from sqlalchemy.orm import selectinload
+    from backend.src.models.async_jobs import AsyncJob, AsyncJobStatus
+    from backend.src.models.catalog import CatalogTable, DatabaseSchema, LifecycleStatus
+    from backend.src.models.identity import User
+    from backend.src.models.rbac import EntityType
+    from backend.src.services.ai.ollama_service import OllamaService
+    from backend.src.services.audit.audit_service import record_audit_event
+
+    job_uuid = uuid.UUID(job_id)
+    async with get_session_context() as sess:
+        job = await sess.get(AsyncJob, job_uuid)
+        if job is None or job.target_id is None:
+            return {"success": False, "error": "AsyncJob or target_id not found"}
+
+        table_stmt = (
+            select(CatalogTable)
+            .options(
+                selectinload(CatalogTable.columns),
+                selectinload(CatalogTable.schema).selectinload(DatabaseSchema.connection),
+            )
+            .where(CatalogTable.id == job.target_id)
+        )
+        table = (await sess.execute(table_stmt)).scalar_one_or_none()
+        if table is None:
+            job.status = AsyncJobStatus.FAILED
+            job.error_message = "Target table not found"
+            await sess.commit()
+            return {"success": False, "error": "Target table not found"}
+
+        active_cols = sorted(
+            [c for c in (table.columns or []) if c.status != LifecycleStatus.DELETED],
+            key=lambda c: c.ordinal_position,
+        )
+        job.status = AsyncJobStatus.RUNNING
+        job.progress_total = len(active_cols)
+        job.progress_current = 0
+        await sess.commit()
+
+        if not active_cols:
+            job.status = AsyncJobStatus.COMPLETED
+            await sess.commit()
+            return {"success": True, "job_id": str(job.id), "columns_updated": 0}
+
+        try:
+            svc = OllamaService()
+
+            async def _on_progress(done: int) -> None:
+                job.progress_current = done
+                await sess.flush()
+
+            db_name = table.schema.connection.database_name if table.schema and table.schema.connection else None
+            schema_name = table.schema.name if table.schema else None
+
+            use_docs = (
+                use_knowledge_docs
+                if use_knowledge_docs is not None
+                else bool((job.params_json or {}).get("use_knowledge_docs", True))
+            )
+            business_context_chunks: List[str] = []
+            if use_docs:
+                from backend.src.api.dependencies.rbac import load_user_context
+                from backend.src.services.ai.knowledge_service import retrieve_table_business_context_chunks
+
+                user_ctx = (
+                    await load_user_context(sess, job.created_by_user_id)
+                    if job.created_by_user_id is not None
+                    else None
+                )
+                business_context_chunks = await retrieve_table_business_context_chunks(
+                    db=sess,
+                    table=table,
+                    user_ctx=user_ctx,
+                    limit=5,
+                )
+
+            ai_res = await svc.generate_table_and_column_descriptions(
+                table=table,
+                columns=active_cols,
+                database_name=db_name,
+                schema_name=schema_name,
+                on_progress=_on_progress,
+                business_context_chunks=business_context_chunks or None,
+            )
+            if ai_res.get("table_description"):
+                table.ai_suggested_description = str(ai_res["table_description"])
+
+            col_map = ai_res.get("columns") or {}
+            for col in active_cols:
+                suggestions = col_map.get(col.name)
+                if suggestions:
+                    col.ai_suggested_descriptions = list(suggestions) if isinstance(suggestions, list) else [str(suggestions)]
+
+            user = await sess.get(User, job.created_by_user_id)
+            await record_audit_event(
+                session=sess,
+                actor_id=job.created_by_user_id,
+                actor_username=user.username if user else "system",
+                action="GENERATE_AI_DESCRIPTIONS",
+                entity_type=EntityType.TABLE,
+                entity_id=table.id,
+                diff_jsonb={"job_id": str(job.id), "columns_count": len(active_cols)},
+                flush=True,
+            )
+
+            job.status = AsyncJobStatus.COMPLETED
+            job.progress_current = len(active_cols)
+            await sess.commit()
+            return {"success": True, "job_id": str(job.id), "columns_updated": len(active_cols)}
+        except Exception as exc:
+            job.status = AsyncJobStatus.FAILED
+            job.error_message = str(exc)
+            await sess.commit()
+            logger.error("AI description job %s failed: %s", job_id, exc)
+            return {"success": False, "job_id": str(job.id), "error": str(exc)}
+
+
+@celery_app.task(
+    name="backend.src.services.workers.tasks.generate_ai_descriptions_task",
+    acks_late=True,
+    bind=True,
+)
+def generate_ai_descriptions_task(
+    self,
+    job_id: str,
+    table_id: Optional[str] = None,
+    use_knowledge_docs: Optional[bool] = None,
+) -> Dict[str, Any]:
+    """Celery task for AI description generation with Redis distributed lock lock:ai_desc:{table_id}."""
+    import redis
+    from backend.src.core.config import settings
+    from backend.src.core.redis_lock import acquire_sync_redis_lock
+
+    lock_target = table_id or job_id
+    sync_redis = redis.Redis.from_url(settings.REDIS_URL, decode_responses=True)
+    try:
+        with acquire_sync_redis_lock(sync_redis, f"lock:ai_desc:{lock_target}", 600) as token:
+            if token is None:
+                return {"success": False, "skipped": True, "reason": "Lock already held"}
+            return _run_coroutine(
+                generate_ai_descriptions_async(job_id, use_knowledge_docs=use_knowledge_docs)
+            )
+    finally:
+        sync_redis.close()
+
+
+async def index_knowledge_document_async(document_id: str) -> Dict[str, Any]:
+    """Async entrypoint for extracting, chunking, embedding, and indexing a KnowledgeDocument."""
+    from backend.src.services.ai.knowledge_service import index_knowledge_document
+
+    doc_uuid = uuid.UUID(document_id)
+    async with get_session_context() as sess:
+        return await index_knowledge_document(sess, doc_uuid)
+
+
+@celery_app.task(
+    name="backend.src.services.workers.tasks.index_knowledge_document_task",
+    acks_late=True,
+    bind=True,
+)
+def index_knowledge_document_task(self, document_id: str) -> Dict[str, Any]:
+    """Celery task (metadata.bulk) to index a KnowledgeDocument with Redis distributed lock."""
+    import redis
+    from backend.src.core.config import settings
+    from backend.src.core.redis_lock import acquire_sync_redis_lock
+
+    sync_redis = redis.Redis.from_url(settings.REDIS_URL, decode_responses=True)
+    try:
+        with acquire_sync_redis_lock(sync_redis, f"lock:knowledge_doc:{document_id}", 600) as token:
+            if token is None:
+                return {"success": False, "skipped": True, "reason": "Lock already held"}
+            return _run_coroutine(index_knowledge_document_async(document_id))
+    finally:
+        sync_redis.close()

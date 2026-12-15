@@ -44,7 +44,7 @@
                 (click)="searchTerm.set('')"
                 title="پاکسازی جستجو"
               >
-                ✕
+                <i class="pi pi-times"></i>
               </button>
             }
           </div>
@@ -219,7 +219,7 @@
             <span>ویرایش دسته‌بندی</span>
           }
         </h3>
-        <button type="button" class="btn-close" (click)="closeCategoryModal()" title="بستن پنجره">✕</button>
+        <button type="button" class="btn-close" (click)="closeCategoryModal()" title="بستن پنجره"><i class="pi pi-times"></i></button>
       </header>
 
       <form [formGroup]="categoryForm" (ngSubmit)="submitCategoryForm()">
@@ -324,7 +324,7 @@
           <i class="pi pi-link" style="color: #2563eb;"></i>
           <span>اختصاص جداول کاتالوگ به «{{ targetCategoryForAssign()?.name }}»</span>
         </h3>
-        <button type="button" class="btn-close" (click)="closeAssignModal()" title="بستن">✕</button>
+        <button type="button" class="btn-close" (click)="closeAssignModal()" title="بستن"><i class="pi pi-times"></i></button>
       </header>
 
       <div class="modal-body">
@@ -467,7 +467,7 @@
           <i class="pi pi-exclamation-triangle" style="color: #dc2626;"></i>
           <span>حذف دسته‌بندی موضوعی</span>
         </h3>
-        <button type="button" class="btn-close" (click)="closeDeleteModal()">✕</button>
+        <button type="button" class="btn-close" (click)="closeDeleteModal()"><i class="pi pi-times"></i></button>
       </header>
 
       <div class="modal-body">
@@ -535,7 +535,7 @@
         [ngClass]="toastType() === 'success' ? 'pi-check-circle' : 'pi-exclamation-circle'"
       ></i>
       <span>{{ toastMessage() }}</span>
-      <button type="button" class="toast-close-btn" (click)="closeToast()">✕</button>
+      <button type="button" class="toast-close-btn" (click)="closeToast()"><i class="pi pi-times"></i></button>
     </div>
   </div>
 }

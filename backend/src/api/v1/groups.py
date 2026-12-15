@@ -12,7 +12,7 @@ from sqlalchemy import func, select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from backend.src.api.dependencies.rbac import UserContext, get_current_user
+from backend.src.api.dependencies.rbac import UserContext, require_permission
 from backend.src.core.database import get_db_session
 from backend.src.models.identity import Group, GroupRole, Role, User, UserGroup
 from backend.src.models.rbac import (
@@ -106,7 +106,7 @@ async def list_groups(
     page_size: int = Query(10, ge=1, le=100, description="Items per page"),
     search: Optional[str] = Query(None, description="Search by name or description"),
     is_active: Optional[bool] = Query(None, description="Filter by active status"),
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> Union[PaginatedGroupResponse, List[GroupResponse]]:
     stmt = (
@@ -198,14 +198,9 @@ async def list_groups(
 )
 async def create_group(
     payload: GroupCreateRequest,
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> GroupResponse:
-    if not user_ctx.is_superadmin:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only SuperAdmin can create groups",
-        )
 
     # Check unique name
     existing = (await db.execute(select(Group).where(Group.name == payload.name))).scalar_one_or_none()
@@ -279,7 +274,7 @@ async def create_group(
 )
 async def get_group(
     group_id: uuid.UUID,
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> GroupResponse:
     stmt = (
@@ -323,14 +318,9 @@ async def get_group(
 async def update_group(
     group_id: uuid.UUID,
     payload: GroupUpdateRequest,
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> GroupResponse:
-    if not user_ctx.is_superadmin:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only SuperAdmin can update groups",
-        )
 
     g = await db.get(Group, group_id)
     if not g:
@@ -381,14 +371,9 @@ async def update_group(
 )
 async def delete_group(
     group_id: uuid.UUID,
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> None:
-    if not user_ctx.is_superadmin:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only SuperAdmin can delete groups",
-        )
 
     g = await db.get(Group, group_id)
     if not g:
@@ -418,7 +403,7 @@ async def delete_group(
 )
 async def get_group_members(
     group_id: uuid.UUID,
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> List[GroupMemberItem]:
     g = await db.get(Group, group_id)
@@ -458,14 +443,9 @@ async def get_group_members(
 async def update_group_members(
     group_id: uuid.UUID,
     payload: GroupMembersUpdateRequest,
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> List[GroupMemberItem]:
-    if not user_ctx.is_superadmin:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only SuperAdmin can manage group members",
-        )
 
     g = await db.get(Group, group_id)
     if not g:
@@ -511,14 +491,9 @@ async def update_group_members(
 async def add_group_member(
     group_id: uuid.UUID,
     user_id: uuid.UUID,
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> None:
-    if not user_ctx.is_superadmin:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only SuperAdmin can manage group members",
-        )
 
     g = await db.get(Group, group_id)
     if not g:
@@ -552,14 +527,9 @@ async def add_group_member(
 async def remove_group_member(
     group_id: uuid.UUID,
     user_id: uuid.UUID,
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> None:
-    if not user_ctx.is_superadmin:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only SuperAdmin can manage group members",
-        )
 
     g = await db.get(Group, group_id)
     if not g:
@@ -589,7 +559,7 @@ async def remove_group_member(
 )
 async def get_group_roles(
     group_id: uuid.UUID,
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> List[dict]:
     g = await db.get(Group, group_id)
@@ -624,14 +594,9 @@ async def get_group_roles(
 async def update_group_roles(
     group_id: uuid.UUID,
     payload: GroupRoleUpdateRequest,
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_ROLES)),
     db: AsyncSession = Depends(get_db_session),
 ) -> List[dict]:
-    if not user_ctx.is_superadmin:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only SuperAdmin can manage group roles",
-        )
 
     g = await db.get(Group, group_id)
     if not g:
@@ -675,7 +640,7 @@ async def update_group_roles(
 )
 async def get_group_permissions(
     group_id: uuid.UUID,
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> List[dict]:
     stmt = (
@@ -707,14 +672,9 @@ async def get_group_permissions(
 async def bulk_update_group_permissions(
     group_id: uuid.UUID,
     payload: BulkGroupPermissionsRequest,
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_ROLES)),
     db: AsyncSession = Depends(get_db_session),
 ) -> List[dict]:
-    if not user_ctx.is_superadmin:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only SuperAdmin can manage group permissions",
-        )
 
     g = await db.get(Group, group_id)
     if not g:

@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 import uuid
 from pydantic import BaseModel, ConfigDict, Field
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.src.api.dependencies.rbac import (
@@ -16,18 +16,26 @@ from backend.src.api.dependencies.rbac import (
     require_permission,
     user_rule_matches,
 )
+from backend.src.api.v1.tables import (
+    PaginatedTreeResponse,
+    TreeNodeItem,
+    _decode_tree_cursor,
+    _encode_tree_cursor,
+)
 from backend.src.core.database import get_db_session
 from backend.src.models.catalog import CatalogColumn, CatalogTable, LifecycleStatus, DatabaseSchema
 from backend.src.models.connections import DatabaseConnection
 from backend.src.models.rbac import (
     Category,
     CategoryAssignment,
+    CategoryClosure,
     EntityType,
     PermissionAction,
     PermissionEffect,
     PermissionRule,
 )
 from backend.src.services.audit.audit_service import record_audit_event
+from backend.src.services.rbac.category_service import CategoryService
 
 logger = logging.getLogger(__name__)
 
@@ -138,118 +146,133 @@ async def list_categories(
     ]
 
 
-@router.get("/tree", response_model=List[CategoryTreeNode], summary="Hierarchical Category Tree with assigned tables")
+@router.get("/tree", response_model=PaginatedTreeResponse, summary="Keyset-paginated Category Tree")
 async def get_category_tree(
+    parent_id: Optional[uuid.UUID] = Query(None, description="Parent category ID (omit for root categories)"),
+    node_type: Literal["category", "items"] = Query("category", description="Fetch child categories or assigned items"),
+    cursor: Optional[str] = Query(None, description="Opaque base64url keyset cursor"),
+    limit: int = Query(50, ge=1, le=200, description="Maximum items per page (1..200)"),
     user_ctx: UserContext = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
-) -> List[CategoryTreeNode]:
+) -> PaginatedTreeResponse:
     """
-    Returns the recursive Business Category Tree populated with assigned tables authorized
-    for the user via SQL-pushed RBAC.
+    Returns one hierarchy level of the Business Category Tree (ACTIVE categories or
+    RBAC-filtered assigned items) using deterministic keyset pagination (name, id).
     """
-    cat_stmt = select(Category).order_by(Category.name.asc())
-    cat_res = await db.execute(cat_stmt)
-    all_categories = list(cat_res.scalars().all())
-
-    # Fetch assigned tables authorized for user
-    tbl_stmt = (
-        select(
-            CatalogTable.id,
-            CatalogTable.name,
-            CatalogTable.row_count_estimate,
-            CategoryAssignment.category_id,
-            func.count(CatalogColumn.id).label("column_count"),
-            DatabaseSchema.name.label("schema_name"),
-            DatabaseConnection.name.label("database_name"),
-        )
-        .join(
-            CategoryAssignment,
-            (CategoryAssignment.entity_id == CatalogTable.id)
-            & (CategoryAssignment.entity_type == EntityType.TABLE),
-        )
-        .join(DatabaseSchema, DatabaseSchema.id == CatalogTable.schema_id)
-        .join(DatabaseConnection, DatabaseConnection.id == DatabaseSchema.connection_id)
-        .outerjoin(CatalogColumn, (CatalogColumn.table_id == CatalogTable.id) & (CatalogColumn.status != LifecycleStatus.DELETED))
-        .where(CatalogTable.status != LifecycleStatus.DELETED)
-        .group_by(CatalogTable.id, CatalogTable.name, CatalogTable.row_count_estimate, CategoryAssignment.category_id, DatabaseSchema.name, DatabaseConnection.name)
-        .order_by(CatalogTable.name.asc())
-    )
-
+    cursor_pair = _decode_tree_cursor(cursor) if cursor else None
     rbac_filter = build_table_rbac_filter(user_ctx=user_ctx, action=PermissionAction.VIEW_METADATA)
-    tbl_stmt = rbac_filter(tbl_stmt)
+    items: List[TreeNodeItem] = []
 
-    tbl_res = await db.execute(tbl_stmt)
-    tables_by_cat: Dict[uuid.UUID, List[Dict[str, Any]]] = {}
-    for tid, tname, trows, cat_id, col_count, sname, dbname in tbl_res.all():
-        if cat_id not in tables_by_cat:
-            tables_by_cat[cat_id] = []
-        tables_by_cat[cat_id].append({
-            "id": tid,
-            "name": tname,
-            "schema_name": sname,
-            "database_name": dbname,
-            "row_count_estimate": trows,
-            "column_count": col_count,
-        })
-
-    # Fetch assigned databases
-    db_stmt = (
-        select(
-            DatabaseConnection.id,
-            DatabaseConnection.name,
-            DatabaseConnection.engine_type,
-            DatabaseConnection.database_name,
-            CategoryAssignment.category_id,
-        )
-        .join(
-            CategoryAssignment,
-            (CategoryAssignment.entity_id == DatabaseConnection.id)
-            & (CategoryAssignment.entity_type == EntityType.DATABASE),
-        )
-        .order_by(DatabaseConnection.name.asc())
-    )
-    db_res = await db.execute(db_stmt)
-    dbs_by_cat: Dict[uuid.UUID, List[Dict[str, Any]]] = {}
-    for did, dname, deng, ddbname, cat_id in db_res.all():
-        if cat_id not in dbs_by_cat:
-            dbs_by_cat[cat_id] = []
-        dbs_by_cat[cat_id].append({
-            "id": did,
-            "name": dname,
-            "engine_type": deng.value if hasattr(deng, "value") else str(deng),
-            "database_name": ddbname,
-        })
-
-    # Build recursive hierarchy
-    nodes_by_id: Dict[uuid.UUID, CategoryTreeNode] = {}
-    for c in all_categories:
-        cat_tables = tables_by_cat.get(c.id, [])
-        cat_dbs = dbs_by_cat.get(c.id, [])
-        nodes_by_id[c.id] = CategoryTreeNode(
-            id=c.id,
-            name=c.name,
-            description=c.description,
-            parent_id=c.parent_id,
-            status=c.status if hasattr(c, "status") and c.status else "ACTIVE",
-            assigned_tables_count=len(cat_tables),
-            assigned_databases_count=len(cat_dbs),
-            children_count=0,
-            tables=cat_tables,
-            databases=cat_dbs,
-            children=[],
-        )
-
-    root_nodes: List[CategoryTreeNode] = []
-    for c in all_categories:
-        node = nodes_by_id[c.id]
-        if c.parent_id and c.parent_id in nodes_by_id:
-            parent_node = nodes_by_id[c.parent_id]
-            parent_node.children.append(node)
-            parent_node.children_count += 1
+    if node_type == "category":
+        cat_stmt = select(Category).where(Category.status == "ACTIVE")
+        if parent_id is None:
+            cat_stmt = cat_stmt.where(Category.parent_id.is_(None))
         else:
-            root_nodes.append(node)
+            cat_stmt = cat_stmt.where(Category.parent_id == parent_id)
 
-    return root_nodes
+        if cursor_pair is not None:
+            cat_stmt = cat_stmt.where(tuple_(Category.name, Category.id) > cursor_pair)
+
+        cat_stmt = cat_stmt.order_by(Category.name.asc(), Category.id.asc()).limit(limit + 1)
+        rows = list((await db.execute(cat_stmt)).scalars().all())
+        has_more = len(rows) > limit
+        page_rows = rows[:limit]
+
+        for c in page_rows:
+            sub_cnt = int(
+                (
+                    await db.execute(
+                        select(func.count(Category.id)).where(
+                            Category.parent_id == c.id,
+                            Category.status == "ACTIVE",
+                        )
+                    )
+                ).scalar_one()
+                or 0
+            )
+            tbl_cnt_stmt = rbac_filter(
+                select(func.count(CatalogTable.id))
+                .join(
+                    CategoryAssignment,
+                    (CategoryAssignment.entity_id == CatalogTable.id)
+                    & (CategoryAssignment.entity_type == EntityType.TABLE),
+                )
+                .where(
+                    CategoryAssignment.category_id == c.id,
+                    CatalogTable.status != LifecycleStatus.DELETED,
+                )
+            )
+            tbl_cnt = int((await db.execute(tbl_cnt_stmt)).scalar_one() or 0)
+            total_children = sub_cnt + tbl_cnt
+            items.append(
+                TreeNodeItem(
+                    id=c.id,
+                    node_type="category",
+                    name=c.name,
+                    parent_id=c.parent_id,
+                    has_children=total_children > 0,
+                    child_count=total_children,
+                    metadata={
+                        "status": c.status or "ACTIVE",
+                        "description": c.description,
+                        "subcategories_count": sub_cnt,
+                        "assigned_tables_count": tbl_cnt,
+                    },
+                )
+            )
+    else:
+        if parent_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="شناسه دسته‌بندی والد (parent_id) برای دریافت اقلام الزامی است.",
+            )
+        tbl_stmt = (
+            select(
+                CatalogTable.id,
+                CatalogTable.name,
+                CatalogTable.row_count_estimate,
+                DatabaseSchema.name.label("schema_name"),
+                DatabaseConnection.name.label("connection_name"),
+            )
+            .join(
+                CategoryAssignment,
+                (CategoryAssignment.entity_id == CatalogTable.id)
+                & (CategoryAssignment.entity_type == EntityType.TABLE),
+            )
+            .join(DatabaseSchema, DatabaseSchema.id == CatalogTable.schema_id)
+            .join(DatabaseConnection, DatabaseConnection.id == DatabaseSchema.connection_id)
+            .where(
+                CategoryAssignment.category_id == parent_id,
+                CatalogTable.status != LifecycleStatus.DELETED,
+            )
+        )
+        tbl_stmt = rbac_filter(tbl_stmt)
+        if cursor_pair is not None:
+            tbl_stmt = tbl_stmt.where(tuple_(CatalogTable.name, CatalogTable.id) > cursor_pair)
+        tbl_stmt = tbl_stmt.order_by(CatalogTable.name.asc(), CatalogTable.id.asc()).limit(limit + 1)
+        rows = (await db.execute(tbl_stmt)).all()
+        has_more = len(rows) > limit
+        page_rows = rows[:limit]
+
+        for tid, tname, trows, sname, dbname in page_rows:
+            items.append(
+                TreeNodeItem(
+                    id=tid,
+                    node_type="table",
+                    name=tname,
+                    parent_id=parent_id,
+                    has_children=False,
+                    child_count=0,
+                    metadata={
+                        "schema_name": sname,
+                        "connection_name": dbname,
+                        "row_count_estimate": trows,
+                    },
+                )
+            )
+
+    next_cursor = _encode_tree_cursor(items[-1].name, items[-1].id) if has_more and items else None
+    return PaginatedTreeResponse(items=items, next_cursor=next_cursor, has_more=has_more)
 
 
 async def require_category_admin(
@@ -298,14 +321,13 @@ async def create_category(
         if not parent:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="والد مشخص شده یافت نشد")
 
-    cat = Category(
-        id=uuid.uuid4(),
+    cat = await CategoryService.create_category(
+        session=db,
         name=payload.name,
         description=payload.description,
         parent_id=payload.parent_id,
         status=payload.status or "ACTIVE",
     )
-    db.add(cat)
     await record_audit_event(
         session=db,
         actor_username=user_ctx.user.username,
@@ -338,17 +360,25 @@ async def update_category(
     if not cat:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Category not found")
 
-    if payload.parent_id:
-        if payload.parent_id == category_id:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="دسته‌بندی نمی‌تواند والد خودش باشد")
-        parent = await db.get(Category, payload.parent_id)
-        if not parent:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="والد مشخص شده یافت نشد")
+    if payload.parent_id != cat.parent_id:
+        if payload.parent_id is not None:
+            if payload.parent_id == category_id:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="دسته‌بندی نمی‌تواند والد خودش باشد")
+            parent = await db.get(Category, payload.parent_id)
+            if not parent:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="والد مشخص شده یافت نشد")
+        try:
+            await CategoryService.reparent_category(
+                session=db,
+                category_id=category_id,
+                new_parent_id=payload.parent_id,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
     old_name = cat.name
     cat.name = payload.name
     cat.description = payload.description
-    cat.parent_id = payload.parent_id
     cat.status = payload.status or "ACTIVE"
 
     await record_audit_event(
@@ -429,8 +459,12 @@ async def delete_category(
         diff_jsonb={"deleted_name": cat.name},
         flush=True,
     )
-    await db.delete(cat)
-    await db.flush()
+    await db.execute(
+        delete(CategoryClosure).where(
+            (CategoryClosure.ancestor_id == category_id) | (CategoryClosure.descendant_id == category_id)
+        )
+    )
+    await CategoryService.delete_category(session=db, category_id=category_id)
 
 
 @router.get("/assignments", response_model=List[CategoryAssignmentItem], summary="Get category assignments")

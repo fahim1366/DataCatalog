@@ -21,7 +21,9 @@ from backend.src.api.dependencies.rbac import (
     require_permission,
     user_rule_matches,
 )
+from backend.src.core.config import settings
 from backend.src.core.database import get_db_session
+from backend.src.core.ssrf import validate_target_host
 from backend.src.models.connections import DatabaseConnection, DatabaseEngine, SyncSchedule
 from backend.src.models.sync_jobs import SyncJob, SyncJobStatus, SyncTriggerType
 from backend.src.models.rbac import (
@@ -35,6 +37,7 @@ from backend.src.models.rbac import (
 from backend.src.schemas.connections import (
     BatchScheduleRequest,
     BatchScheduleResponse,
+    ConnectionAssignmentResponse,
     ConnectionCreateRequest,
     ConnectionResponse,
     ConnectionTestResponse,
@@ -42,6 +45,7 @@ from backend.src.schemas.connections import (
     DiscoverDatabasesRequest,
     DiscoverDatabasesResponse,
     SyncScheduleResponse,
+    UpdateConnectionAssignmentRequest,
     SyncScheduleUpdateRequest,
     TestUnsavedConnectionRequest,
 )
@@ -65,6 +69,7 @@ from backend.src.services.workers.tasks import (
 from backend.src.services.audit.audit_service import record_audit_event
 from backend.src.services.connections.connection_service import connection_service
 from backend.src.services.connections.cron_validator import validate_cron_expression
+from backend.src.services.scheduler.dynamic_beat import DatabaseScheduler
 from backend.src.services.connectors.registry import default_connector_registry
 from backend.src.services.connectors.postgres import PostgresConnector
 
@@ -233,57 +238,7 @@ def format_connection_error_persian(raw_error: str, context: str = "discovery") 
 
 
 def _validate_target_host(host: str) -> None:
-    """
-    SSRF Protection: Validates connection target host before executing discovery or live tests.
-    Rejects link-local / cloud metadata IP ranges (169.254.0.0/16, 0.0.0.0/8) and empty/whitespace hostnames
-    with HTTP 400 Bad Request and a clear Persian error message.
-    """
-    if not host or not str(host).strip():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="آدرس سرور وارد شده مجاز نیست.",
-        )
-
-    clean_host = str(host).strip()
-    if clean_host.startswith("[") and clean_host.endswith("]"):
-        clean_host = clean_host[1:-1]
-
-    blocked_networks = [
-        ipaddress.ip_network("169.254.0.0/16"),
-        ipaddress.ip_network("0.0.0.0/8"),
-    ]
-
-    # 1. Direct IP literal check
-    try:
-        ip = ipaddress.ip_address(clean_host)
-        if ip.is_link_local or any(ip in net for net in blocked_networks):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="آدرس سرور وارد شده مجاز نیست.",
-            )
-        return
-    except ValueError:
-        pass
-
-    # 2. Hostname DNS resolution check
-    try:
-        addr_infos = socket.getaddrinfo(clean_host, None)
-        for _, _, _, _, sockaddr in addr_infos:
-            ip_str = sockaddr[0]
-            try:
-                resolved_ip = ipaddress.ip_address(ip_str)
-                if resolved_ip.is_link_local or any(resolved_ip in net for net in blocked_networks):
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail="آدرس سرور وارد شده مجاز نیست.",
-                    )
-            except ValueError:
-                pass
-    except HTTPException:
-        raise
-    except Exception:
-        # Non-resolving hostnames will be handled by the connector dialect with standard connection errors
-        pass
+    validate_target_host(host)
 
 
 async def require_manage_schedules(
@@ -340,6 +295,7 @@ async def create_connection(
     Encrypts credentials using AES-256-GCM envelope encryption with a unique DEK.
     Validates 5-part cron syntax and persists immutable audit trail.
     """
+    validate_target_host(payload.host)
     try:
         connection = await connection_service.create_connection(
             session=db,
@@ -562,6 +518,7 @@ async def update_connection(
     if payload.engine_type is not None:
         conn.engine_type = payload.engine_type
     if payload.host is not None:
+        validate_target_host(payload.host)
         conn.host = payload.host
     if payload.port is not None:
         conn.port = payload.port
@@ -725,6 +682,7 @@ async def test_connection_ping(
             detail=f"Connection '{connection_id}' not found.",
         )
 
+    validate_target_host(conn.host)
     result = await test_connection_sync(connection_id=connection_id, session=db)
     if result.get("success"):
         await circuit_breaker_manager.reset_circuit_breaker(session=db, connection_id=connection_id)
@@ -798,19 +756,37 @@ async def update_connection_schedule(
     if conn is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Connection '{connection_id}' not found.")
 
+    cron_expr = payload.cron_expression.strip()
+    try:
+        validate_cron_expression(cron_expr)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc) or "Invalid 5-part cron expression.",
+        ) from exc
+
+    now_utc = datetime.now(timezone.utc)
+    next_run = (
+        DatabaseScheduler.calculate_next_run(cron_expr, connection_id, now_utc)
+        if payload.is_enabled
+        else None
+    )
+
     stmt = select(SyncSchedule).where(SyncSchedule.connection_id == connection_id)
     schedule = (await db.execute(stmt)).scalar_one_or_none()
     if schedule is None:
         schedule = SyncSchedule(
             id=uuid.uuid4(),
             connection_id=connection_id,
-            cron_expression=payload.cron_expression,
+            cron_expression=cron_expr,
             is_enabled=payload.is_enabled,
+            next_run_at=next_run,
         )
         db.add(schedule)
     else:
-        schedule.cron_expression = payload.cron_expression
+        schedule.cron_expression = cron_expr
         schedule.is_enabled = payload.is_enabled
+        schedule.next_run_at = next_run
 
     await record_audit_event(
         session=db,
@@ -844,6 +820,8 @@ async def trigger_connection_sync(
     if conn is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Connection '{connection_id}' not found.")
 
+    validate_target_host(conn.host)
+
     # Concurrency guard: 409 Conflict if active sync is already queued or running
     active_stmt = select(SyncJob).where(
         SyncJob.connection_id == connection_id,
@@ -854,6 +832,14 @@ async def trigger_connection_sync(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"A sync job is already queued or running for connection '{conn.name}'.",
+        )
+
+    worker_available = has_active_celery_worker()
+    is_prod = (settings.ENVIRONMENT or "").strip().lower() in ("production", "prod")
+    if not worker_available and is_prod:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="سرویس پردازش پس‌زمینه (Celery) در دسترس نیست.",
         )
 
     stmt = select(SyncSchedule).where(SyncSchedule.connection_id == connection_id)
@@ -885,7 +871,7 @@ async def trigger_connection_sync(
     await db.commit()
     await db.refresh(job)
 
-    if has_active_celery_worker():
+    if worker_available:
         try:
             manual_metadata_sync_task.apply_async(
                 args=[str(connection_id), str(job.id)],
@@ -893,28 +879,17 @@ async def trigger_connection_sync(
                 priority=9,
                 retry=False,
             )
+            return SyncJobResponse.model_validate(job)
         except Exception as exc:
-            logger.warning(
-                "Could not dispatch Celery task (%s). Falling back to in-process execution via asyncio.create_task.",
-                exc,
-            )
-            asyncio.create_task(
-                execute_metadata_sync(
-                    connection_id=connection_id,
-                    job_id=job.id,
-                )
-            )
-    else:
-        logger.info(
-            "Celery worker not online. Executing metadata sync in-process via asyncio.create_task for connection %s.",
-            connection_id,
-        )
-        asyncio.create_task(
-            execute_metadata_sync(
-                connection_id=connection_id,
-                job_id=job.id,
-            )
-        )
+            logger.error("Failed to dispatch Celery sync task for connection %s: %s", connection_id, exc)
+            if is_prod:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="سرویس پردازش پس‌زمینه (Celery) در دسترس نیست.",
+                ) from exc
+
+    logger.info("Celery worker unavailable in non-production mode; running manual sync %s via FastAPI BackgroundTasks.", job.id)
+    background_tasks.add_task(execute_metadata_sync, str(connection_id), str(job.id))
 
     return SyncJobResponse.model_validate(job)
 
@@ -1065,8 +1040,14 @@ async def batch_update_schedules(
         s.connection_id: s for s in (await db.execute(sched_stmt)).scalars().all()
     }
 
+    now_utc = datetime.now(timezone.utc)
     updated_schedules: List[SyncSchedule] = []
     for cid in found_ids:
+        next_run = (
+            DatabaseScheduler.calculate_next_run(cron_expr, cid, now_utc)
+            if payload.is_enabled
+            else None
+        )
         sched = existing_schedules.get(cid)
         if sched is None:
             sched = SyncSchedule(
@@ -1074,6 +1055,7 @@ async def batch_update_schedules(
                 connection_id=cid,
                 cron_expression=cron_expr,
                 is_enabled=payload.is_enabled,
+                next_run_at=next_run,
                 circuit_state="CLOSED",
                 consecutive_failures=0,
             )
@@ -1081,6 +1063,7 @@ async def batch_update_schedules(
         else:
             sched.cron_expression = cron_expr
             sched.is_enabled = payload.is_enabled
+            sched.next_run_at = next_run
         updated_schedules.append(sched)
 
     await db.flush()
@@ -1109,5 +1092,86 @@ async def batch_update_schedules(
         cron_expression=cron_expr,
         is_enabled=payload.is_enabled,
         schedules=[SyncScheduleResponse.model_validate(s) for s in updated_schedules],
+    )
+
+
+@router.patch(
+    "/{connection_id}/assignment",
+    response_model=ConnectionAssignmentResponse,
+    summary="Assign, update, or clear the responsible expert for a database connection",
+)
+async def update_connection_assignment(
+    connection_id: uuid.UUID,
+    payload: UpdateConnectionAssignmentRequest,
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_DB_USERS)),
+    db: AsyncSession = Depends(get_db_session),
+) -> ConnectionAssignmentResponse:
+    """Updates responsible expert governance metadata and emits an immutable AuditLog event."""
+    from backend.src.models.identity import User
+
+    conn = await db.get(DatabaseConnection, connection_id)
+    if conn is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"پایگاه داده با شناسه '{connection_id}' یافت نشد.",
+        )
+
+    old_snapshot = {
+        "assigned_expert_id": str(conn.assigned_expert_id) if conn.assigned_expert_id else None,
+        "assigned_expert_name": conn.assigned_expert_name,
+        "assigned_at": conn.assigned_at.isoformat() if conn.assigned_at else None,
+    }
+
+    cleaned_name = payload.assigned_expert_name.strip() if payload.assigned_expert_name else None
+    new_expert_id = payload.assigned_expert_id
+    new_expert_name = cleaned_name
+    new_assigned_at = payload.assigned_at
+
+    if new_expert_id is not None:
+        expert_user = await db.get(User, new_expert_id)
+        if expert_user is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="کاربر کارشناس انتخاب‌شده در سیستم یافت نشد.",
+            )
+        if not new_expert_name:
+            new_expert_name = (expert_user.full_name or expert_user.username).strip()
+
+    if new_expert_id is None and not new_expert_name:
+        # Unassign clears all assignment fields together
+        new_expert_id = None
+        new_expert_name = None
+        new_assigned_at = None
+    elif new_assigned_at is None:
+        new_assigned_at = datetime.now(timezone.utc)
+
+    conn.assigned_expert_id = new_expert_id
+    conn.assigned_expert_name = new_expert_name
+    conn.assigned_at = new_assigned_at
+
+    new_snapshot = {
+        "assigned_expert_id": str(new_expert_id) if new_expert_id else None,
+        "assigned_expert_name": new_expert_name,
+        "assigned_at": new_assigned_at.isoformat() if new_assigned_at else None,
+    }
+
+    await record_audit_event(
+        session=db,
+        actor_username=user_ctx.user.username,
+        actor_id=user_ctx.user_id,
+        action="UPDATE_DB_EXPERT_ASSIGNMENT",
+        entity_type=EntityType.DATABASE,
+        entity_id=conn.id,
+        diff_jsonb={"old": old_snapshot, "new": new_snapshot},
+        flush=True,
+    )
+    await db.commit()
+    await db.refresh(conn)
+
+    return ConnectionAssignmentResponse(
+        connection_id=conn.id,
+        assigned_expert_id=conn.assigned_expert_id,
+        assigned_expert_name=conn.assigned_expert_name,
+        assigned_at=conn.assigned_at,
     )
 

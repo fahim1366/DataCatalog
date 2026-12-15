@@ -9,13 +9,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.src.api.dependencies.rbac import UserContext, get_current_user
+from backend.src.api.dependencies.rbac import UserContext, require_permission
 from backend.src.core.database import get_db_session
 from backend.src.models.rbac import (
     EntityType,
     PermissionAction,
-    PermissionEffect,
-    PermissionRule,
 )
 from backend.src.schemas.audit import AuditLogResponse
 from backend.src.services.audit.audit_query_service import audit_query_service
@@ -23,52 +21,6 @@ from backend.src.services.audit.audit_query_service import audit_query_service
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Audit Logs"])
-
-
-async def require_view_audit_logs_permission(
-    user_ctx: UserContext = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db_session),
-) -> UserContext:
-    """
-    Enforces that the active user possesses VIEW_AUDIT_LOGS permission.
-    Superadmins bypass this check.
-    Deny rules take precedence over allow rules.
-    """
-    if user_ctx.is_superadmin:
-        return user_ctx
-
-    principal_filter = or_(
-        PermissionRule.role_id.in_(user_ctx.role_ids) if user_ctx.role_ids else False,
-        PermissionRule.user_id == user_ctx.user_id,
-    )
-
-    # 1. Check explicit DENY
-    deny_stmt = select(1).where(
-        principal_filter,
-        PermissionRule.action == PermissionAction.VIEW_AUDIT_LOGS,
-        PermissionRule.effect == PermissionEffect.DENY,
-    )
-    deny_res = await db.execute(deny_stmt)
-    if deny_res.scalar_one_or_none() is not None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden: Access to audit logs is explicitly denied.",
-        )
-
-    # 2. Check ALLOW
-    allow_stmt = select(1).where(
-        principal_filter,
-        PermissionRule.action == PermissionAction.VIEW_AUDIT_LOGS,
-        PermissionRule.effect == PermissionEffect.ALLOW,
-    )
-    allow_res = await db.execute(allow_stmt)
-    if allow_res.scalar_one_or_none() is None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden: User lacks VIEW_AUDIT_LOGS permission.",
-        )
-
-    return user_ctx
 
 
 @router.get(
@@ -112,7 +64,7 @@ async def list_audit_logs(
         le=200,
         description="Maximum number of audit log records to return",
     ),
-    user_ctx: UserContext = Depends(require_view_audit_logs_permission),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.VIEW_AUDIT_LOGS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> AuditLogResponse:
     """

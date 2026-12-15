@@ -26,7 +26,7 @@
           [disabled]="isExporting() || isLoading()"
           (click)="exportReport('xlsx')"
         >
-          📊 دانلود اکسل کامل (.xlsx)
+          <i class="pi pi-file-excel"></i> دانلود اکسل کامل (.xlsx)
         </button>
         <button
           *hasPermission="'EXPORT_REPORTS'"
@@ -36,7 +36,7 @@
           [disabled]="isExporting() || isLoading()"
           (click)="exportReport('csv')"
         >
-          📄 دانلود CSV
+          <i class="pi pi-file"></i> دانلود CSV
         </button>
         <button
           *hasPermission="'EXPORT_REPORTS'"
@@ -46,7 +46,7 @@
           [disabled]="isExporting() || isLoading()"
           (click)="exportReport('json')"
         >
-          📥 دانلود JSON
+          <i class="pi pi-download"></i> دانلود JSON
         </button>
         <button
           type="button"
@@ -55,7 +55,7 @@
           [disabled]="isRefreshing() || isLoading()"
           (click)="refreshViews()"
         >
-          <span class="refresh-icon" [class.spinning]="isRefreshing()">↻</span>
+          <span class="refresh-icon" [class.spinning]="isRefreshing()"><i class="pi pi-refresh"></i></span>
           {{ isRefreshing() ? 'در حال بروزرسانی...' : 'بروزرسانی همزمان گزارشات' }}
         </button>
       </div>
@@ -65,14 +65,14 @@
   <!-- Notification Banners -->
   @if (errorMessage()) {
     <div class="alert alert-error" role="alert">
-      <span class="alert-icon">⚠</span>
+      <span class="alert-icon"><i class="pi pi-exclamation-triangle"></i></span>
       <span class="alert-text">{{ errorMessage() }}</span>
     </div>
   }
 
   @if (refreshSuccessMessage()) {
     <div class="alert alert-success" role="alert">
-      <span class="alert-icon">✓</span>
+      <span class="alert-icon"><i class="pi pi-check"></i></span>
       <span class="alert-text">{{ refreshSuccessMessage() }}</span>
     </div>
   }
@@ -116,7 +116,7 @@
           (input)="onTreeSearchInput($event)"
         />
         @if (treeSearchTerm()) {
-          <button type="button" class="btn-clear-search" (click)="treeSearchTerm.set('')" title="پاک کردن جستجو">✕</button>
+          <button type="button" class="btn-clear-search" (click)="treeSearchTerm.set('')" title="پاک کردن جستجو"><i class="pi pi-times"></i></button>
         }
       </div>
 
@@ -148,7 +148,7 @@
                   [checked]="isDatabaseSelected(db.id)"
                   (change)="toggleDatabaseFilter(db.id)"
                 />
-                <span class="db-icon">🗄️</span>
+                <span class="db-icon"><i class="pi pi-database"></i></span>
                 <span class="db-label mono-font">{{ db.name }}</span>
                 <span class="db-engine">{{ db.engine_type }}</span>
               </label>
@@ -169,7 +169,7 @@
                     (click)="toggleCategoryExpand(cat.id, $event)"
                     title="باز/بستن زیرشاخه‌ها"
                   >
-                    {{ isCategoryExpanded(cat.id) ? '▾' : '▸' }}
+                    <i [class]="isCategoryExpanded(cat.id) ? 'pi pi-chevron-down' : 'pi pi-chevron-left'"></i>
                   </button>
                   <label class="cat-node-label">
                     <input
@@ -178,7 +178,7 @@
                       [indeterminate]="isCategoryIndeterminate(cat)"
                       (change)="toggleCategoryDatabases(cat)"
                     />
-                    <span class="cat-icon">🏷️</span>
+                    <span class="cat-icon"><i class="pi pi-tag"></i></span>
                     <span class="cat-title">{{ cat.name }}</span>
                     <span class="cat-count">({{ getCategoryDbCount(cat) }})</span>
                   </label>
@@ -194,7 +194,7 @@
                             [checked]="isDatabaseSelected(cdb.id)"
                             (change)="toggleDatabaseFilter(cdb.id)"
                           />
-                          <span class="db-icon">🗄️</span>
+                          <span class="db-icon"><i class="pi pi-database"></i></span>
                           <span class="db-label mono-font">{{ cdb.name }}</span>
                           @if (cdb.engine_type) {
                             <span class="db-engine">{{ cdb.engine_type }}</span>
@@ -214,7 +214,7 @@
                               class="btn-expand-toggle"
                               (click)="toggleCategoryExpand(subcat.id, $event)"
                             >
-                              {{ isCategoryExpanded(subcat.id) ? '▾' : '▸' }}
+                              <i [class]="isCategoryExpanded(subcat.id) ? 'pi pi-chevron-down' : 'pi pi-chevron-left'"></i>
                             </button>
                             <label class="cat-node-label">
                               <input
@@ -223,7 +223,7 @@
                                 [indeterminate]="isCategoryIndeterminate(subcat)"
                                 (change)="toggleCategoryDatabases(subcat)"
                               />
-                              <span class="cat-icon">📂</span>
+                              <span class="cat-icon"><i class="pi pi-folder-open"></i></span>
                               <span class="cat-title">{{ subcat.name }}</span>
                               <span class="cat-count">({{ getCategoryDbCount(subcat) }})</span>
                             </label>
@@ -237,7 +237,7 @@
                                     [checked]="isDatabaseSelected(sdb.id)"
                                     (change)="toggleDatabaseFilter(sdb.id)"
                                   />
-                                  <span class="db-icon">🗄️</span>
+                                  <span class="db-icon"><i class="pi pi-database"></i></span>
                                   <span class="db-label mono-font">{{ sdb.name }}</span>
                                 </label>
                               }
@@ -272,7 +272,7 @@
           (click)="generateReport()"
           [disabled]="isLoading()"
         >
-          📊 «تولید گزارش»
+          <i class="pi pi-chart-bar"></i> «تولید گزارش»
         </button>
       </div>
     </aside>
@@ -289,7 +289,7 @@
         <!-- Helpful Explanatory Banner when metadata is empty / zero -->
         @if (totalTables() === 0) {
           <div class="completeness-global-empty-banner" dir="rtl" data-testid="completeness-zero-banner">
-            <div class="banner-icon">ℹ️</div>
+            <div class="banner-icon"><i class="pi pi-info-circle"></i></div>
             <div class="banner-body">
               <h4 class="banner-title">راهنمای محاسبه شاخص تکمیل متادیتا</h4>
               <p class="banner-text">
@@ -297,7 +297,7 @@
               </p>
             </div>
             <a routerLink="/catalog" class="btn btn-primary btn-sm banner-action-btn">
-              <span>📊 ورود به کاوشگر کاتالوگ</span>
+              <span><i class="pi pi-chart-bar"></i> ورود به کاوشگر کاتالوگ</span>
             </a>
           </div>
         }
@@ -414,7 +414,7 @@
                     <tr>
                       <td colspan="5" class="empty-cell">
                         <div class="completeness-empty-state" dir="rtl" data-testid="completeness-empty-state">
-                          <div class="empty-icon-wrap">📋</div>
+                          <div class="empty-icon-wrap"><i class="pi pi-list-check"></i></div>
                           <h4 class="empty-state-title">اطلاعاتی برای نمایش نرخ تکمیل متادیتا یافت نشد</h4>
                           <p class="empty-state-calc-desc">
                             <strong>شاخص تکمیل متادیتا چگونه محاسبه می‌شود؟</strong><br />
@@ -422,11 +422,11 @@
                           </p>
                           <ul class="completeness-rules-list">
                             <li>
-                              <span class="rule-bullet">✔</span>
+                              <span class="rule-bullet"><i class="pi pi-check"></i></span>
                               <span><strong>شرح مصوب جدول:</strong> داشتن توضیحات کاربردی و استاندارد برای جدول در کاتالوگ.</span>
                             </li>
                             <li>
-                              <span class="rule-bullet">✔</span>
+                              <span class="rule-bullet"><i class="pi pi-check"></i></span>
                               <span><strong>مالک سازمانی داده:</strong> تعیین فرد یا تیم مسئول حاکمیت و راستی‌آزمایی داده‌های جدول.</span>
                             </li>
                           </ul>
@@ -435,7 +435,7 @@
                           </p>
                           <div class="empty-state-actions">
                             <a routerLink="/catalog" class="btn btn-primary btn-goto-catalog" data-testid="goto-catalog-link">
-                              🔍 ورود به کاوشگر کاتالوگ و تکمیل شناسنامه
+                              <i class="pi pi-search"></i> ورود به کاوشگر کاتالوگ و تکمیل شناسنامه
                             </a>
                             @if (selectedConnectionIds().size > 0) {
                               <button type="button" class="btn btn-secondary btn-clear-scope" (click)="clearDatabaseFilter()">

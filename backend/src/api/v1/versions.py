@@ -44,13 +44,14 @@ async def list_table_versions(
     """
     Returns the complete chronological history of immutable snapshot versions for a table.
     """
-    stmt = select(CatalogTable).where(CatalogTable.id == table_id)
+    rbac_filter = build_table_rbac_filter(user_ctx, PermissionAction.VIEW_METADATA)
+    stmt = rbac_filter(select(CatalogTable).where(CatalogTable.id == table_id))
     result = await db.execute(stmt)
     table = result.scalar_one_or_none()
     if not table:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Table {table_id} not found",
+            detail=f"Table {table_id} not found or access denied",
         )
 
     versions = await version_service.get_versions(db, table_id)
@@ -82,6 +83,15 @@ async def compare_table_versions(
     Computes a side-by-side structural delta between two versions of a table,
     identifying added columns, removed columns, and modified column attributes.
     """
+    rbac_filter = build_table_rbac_filter(user_ctx, PermissionAction.VIEW_METADATA)
+    allowed = (
+        await db.execute(rbac_filter(select(CatalogTable.id).where(CatalogTable.id == table_id)))
+    ).scalar_one_or_none()
+    if allowed is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Table {table_id} not found or access denied",
+        )
     try:
         diff = await version_service.compare_versions(
             session=db,

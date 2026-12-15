@@ -3,38 +3,39 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter, Router } from '@angular/router';
 import { By } from '@angular/platform-browser';
-import { ScheduleManagementComponent } from './schedule-management.component';
-import { CategoryTreeNode } from '../catalog/models/catalog.models';
+import { ScheduleManagementComponent, SyncScheduleData } from './schedule-management.component';
 import { DatabaseConnection } from '../connections/models/connection.models';
-import { SyncScheduleData } from './schedule-management.component';
+import { CategoryResponse } from '../taxonomy/services/category.service';
 
 describe('ScheduleManagementComponent', () => {
   let fixture: ComponentFixture<ScheduleManagementComponent>;
   let component: ScheduleManagementComponent;
   let httpMock: HttpTestingController;
 
-  const mockCategories: CategoryTreeNode[] = [
+  const mockCategories: CategoryResponse[] = [
     {
       id: 'cat-sales',
       name: 'فروش و بازاریابی',
-      children: [
-        {
-          id: 'cat-sales-crm',
-          name: 'سیستم CRM',
-          children: [],
-          tables: [],
-          databases: [
-            {
-              id: 'conn-crm',
-              name: 'CRM Database',
-              engine_type: 'POSTGRESQL',
-              database_name: 'crm_db',
-            },
-          ],
-        },
-      ],
-      tables: [],
-      databases: [],
+      description: null,
+      parent_id: null,
+      status: 'ACTIVE',
+      assigned_tables_count: 0,
+    },
+    {
+      id: 'cat-sales-crm',
+      name: 'سیستم CRM',
+      description: null,
+      parent_id: 'cat-sales',
+      status: 'ACTIVE',
+      assigned_tables_count: 3,
+    },
+    {
+      id: 'cat-inactive',
+      name: 'دسته غیرفعال',
+      description: null,
+      parent_id: null,
+      status: 'INACTIVE',
+      assigned_tables_count: 0,
     },
   ];
 
@@ -98,7 +99,7 @@ describe('ScheduleManagementComponent', () => {
   function setupInitialData() {
     fixture.detectChanges();
 
-    const reqCat = httpMock.expectOne('/api/v1/categories/tree');
+    const reqCat = httpMock.expectOne('/api/v1/categories');
     expect(reqCat.request.method).toBe('GET');
     reqCat.flush(mockCategories);
 
@@ -123,6 +124,11 @@ describe('ScheduleManagementComponent', () => {
     const displayTree = component.displayTree();
     expect(displayTree.length).toBe(1);
     expect(displayTree[0].name).toBe('فروش و بازاریابی');
+    expect(displayTree[0].totalDatabasesCount).toBe(1);
+    expect(displayTree[0].children.length).toBe(1);
+    expect(displayTree[0].children[0].name).toBe('سیستم CRM');
+    expect(displayTree[0].children[0].connections.length).toBe(1);
+    expect(displayTree[0].children[0].connections[0].id).toBe('conn-crm');
 
     const uncatNode = component.uncategorizedNode();
     expect(uncatNode).toBeTruthy();
@@ -132,6 +138,11 @@ describe('ScheduleManagementComponent', () => {
 
     expect(component.totalFilteredDatabasesCount()).toBe(2);
     expect(component.selectedDatabase()?.id).toBe('conn-crm');
+    expect(component.selectedDatabase()?.category_name).toBe('سیستم CRM');
+
+    // Both subcategory databases and uncategorized databases should be rendered in DOM
+    const dbCards = fixture.debugElement.queryAll(By.css('.connection-card-btn'));
+    expect(dbCards.length).toBe(2);
   });
 
   it('should filter tree by multi-criteria search and clear filters', () => {

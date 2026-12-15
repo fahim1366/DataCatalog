@@ -197,11 +197,14 @@ async def test_get_db_users_rbac_enforcement(
             mock_connector.__aenter__ = AsyncMock(return_value=mock_connector)
             mock_connector.__aexit__ = AsyncMock(return_value=None)
 
-            with patch("backend.src.api.v1.db_users._build_connector_config", return_value={}):
+            with patch("backend.src.api.v1.db_users.validate_target_host"), patch(
+                "backend.src.api.v1.db_users._build_connector_config", return_value={}
+            ):
                 with patch("backend.src.api.v1.db_users.default_connector_registry.create_connector", return_value=mock_connector):
                     resp_200 = await client.get(f"/api/v1/connections/{conn_id}/db-users", headers=op_headers)
                     assert resp_200.status_code == 200
-                    items = resp_200.json()
+                    payload = resp_200.json()
+                    items = payload["users"]
                     assert len(items) == 1
                     assert items[0]["username"] == "app_user"
                     assert items[0]["can_login"] is True
@@ -279,7 +282,9 @@ async def test_get_db_users_all_six_dialects(
             mock_connector.__aenter__ = AsyncMock(return_value=mock_connector)
             mock_connector.__aexit__ = AsyncMock(return_value=None)
 
-            with patch("backend.src.api.v1.db_users._build_connector_config", return_value={}):
+            with patch("backend.src.api.v1.db_users.validate_target_host"), patch(
+                "backend.src.api.v1.db_users._build_connector_config", return_value={}
+            ):
                 with patch(
                     "backend.src.api.v1.db_users.default_connector_registry.create_connector",
                     return_value=mock_connector,
@@ -289,7 +294,7 @@ async def test_get_db_users_all_six_dialects(
                         headers=op_headers,
                     )
                     assert resp.status_code == 200
-                    body = resp.json()
+                    body = resp.json()["users"]
                     assert len(body) == 1
                     assert body[0]["username"] == f"{engine_type.value.lower()}_reader"
                     assert body[0]["member_of_roles"] == ["readonly_role"]

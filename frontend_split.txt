@@ -1091,6 +1091,91 @@ export class TableStatsService {
   font-family: inherit;
 }
 
+/* --- Governance Banner & Inline Controls --- */
+.db-governance-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: #334155;
+}
+.meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.meta-label {
+  color: #64748b;
+  font-weight: 600;
+}
+.meta-date {
+  color: #475569;
+  font-size: 12px;
+}
+.assignment-inline-form,
+.desc-inline-edit {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.inline-select,
+.inline-input {
+  padding: 4px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 12px;
+  background-color: #ffffff;
+  color: #1e293b;
+}
+.inline-date-input {
+  width: 105px;
+  text-align: center;
+}
+.btn-inline-edit,
+.btn-inline-save,
+.btn-inline-secondary,
+.btn-inline-cancel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+.btn-inline-edit,
+.btn-inline-secondary {
+  background-color: #f1f5f9;
+  color: #334155;
+  border-color: #cbd5e1;
+}
+.btn-inline-save {
+  background-color: #4f46e5;
+  color: #ffffff;
+}
+.btn-inline-cancel {
+  background-color: #ffffff;
+  color: #64748b;
+  border-color: #e2e8f0;
+}
+.desc-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.user-description-text {
+  font-size: 12px;
+  color: #334155;
+  word-break: break-word;
+}
+
 /* --- Alerts --- */
 .alert {
   display: flex;
@@ -2070,6 +2155,15 @@ export class TableStatsService {
 === FILE: D:\datacatalog\frontend\src\app\features\access-control\db-users\db-user-monitor.component.html ===
 <div class="db-user-monitor-view" dir="rtl">
   <!-- Notifications -->
+  @if (successMessage()) {
+    <div class="alert alert-success animate-fade">
+      <i class="pi pi-check-circle alert-icon"></i>
+      <span>{{ successMessage() }}</span>
+      <button type="button" class="alert-close" (click)="successMessage.set(null)" aria-label="ط¨ط³طھظ†">
+        <i class="pi pi-times"></i>
+      </button>
+    </div>
+  }
   @if (errorMessage()) {
     <div class="alert alert-danger animate-fade">
       <i class="pi pi-exclamation-triangle alert-icon"></i>
@@ -2213,11 +2307,99 @@ export class TableStatsService {
           <div class="banner-info">
             <h1 class="db-title">
               <span class="db-title-text">{{ conn.name }}</span>
-              <span class="db-badge">{{ conn.database_name }}</span>
+              <span class="db-badge">{{ monitorMetadata()?.database_name || conn.database_name }}</span>
             </h1>
-            <span class="db-subtitle td-mono td-ltr">
-              {{ conn.engine_type }} &bull; {{ conn.host }}:{{ conn.port }}
-            </span>
+            <div class="db-governance-meta">
+              <span class="meta-item">
+                <strong class="meta-label">ظ†ط§ظ… ط³ط±ظˆط± ظ¾ط§غŒع¯ط§ظ‡ ط¯ط§ط¯ظ‡:</strong>
+                <span class="td-mono td-ltr">{{ monitorMetadata()?.server_host || conn.host }}:{{ monitorMetadata()?.server_port || conn.port }}</span>
+              </span>
+              <span class="meta-item">
+                <strong class="meta-label">ظ†ظˆط¹ ظ¾ط§غŒع¯ط§ظ‡ ط¯ط§ط¯ظ‡:</strong>
+                <span class="engine-badge" [attr.data-engine]="monitorMetadata()?.engine_type || conn.engine_type">
+                  {{ monitorMetadata()?.engine_type || conn.engine_type }}
+                </span>
+              </span>
+              <span class="meta-item meta-assignment">
+                <strong class="meta-label">طھط®طµغŒطµ ع©ط§ط±ط´ظ†ط§ط³ ظ…ط³ط¦ظˆظ„ ظˆ طھط§ط±غŒط® طھط®طµغŒطµ:</strong>
+                @if (!isEditingAssignment()) {
+                  <span>{{ monitorMetadata()?.assigned_expert_name || 'طھط®طµغŒطµ ظ†غŒط§ظپطھظ‡' }}</span>
+                  @if (monitorMetadata()?.assigned_at) {
+                    <span class="meta-date">({{ formatJalali(monitorMetadata()?.assigned_at) }})</span>
+                  }
+                  <button
+                    type="button"
+                    class="btn-inline-edit"
+                    (click)="startEditAssignment()"
+                    title="ظˆغŒط±ط§غŒط´ ع©ط§ط±ط´ظ†ط§ط³ ظ…ط³ط¦ظˆظ„"
+                  >
+                    <i class="pi pi-pencil"></i>
+                    <span>ظˆغŒط±ط§غŒط´</span>
+                  </button>
+                } @else {
+                  <div class="assignment-inline-form">
+                    <select
+                      class="inline-select"
+                      [ngModel]="assignmentExpertId() || ''"
+                      (ngModelChange)="onCatalogExpertSelect($event)"
+                      aria-label="ط§ظ†طھط®ط§ط¨ ع©ط§ط±ط´ظ†ط§ط³ ط§ط² ع©ط§ط±ط¨ط±ط§ظ† ط³غŒط³طھظ…"
+                    >
+                      <option value="">-- ط§ظ†طھط®ط§ط¨ ط§ط² ع©ط§ط±ط¨ط±ط§ظ† غŒط§ ظˆط±ظˆط¯ ط¯ط³طھغŒ --</option>
+                      @for (u of catalogUsers(); track u.id) {
+                        <option [value]="u.id">{{ u.full_name || u.username }} ({{ u.username }})</option>
+                      }
+                    </select>
+                    <input
+                      type="text"
+                      class="inline-input"
+                      placeholder="ظ†ط§ظ… ع©ط§ط±ط´ظ†ط§ط³ ظ…ط³ط¦ظˆظ„..."
+                      [ngModel]="assignmentExpertName()"
+                      (ngModelChange)="onExpertNameInput($event)"
+                    />
+                    <input
+                      type="text"
+                      class="inline-input inline-date-input td-ltr"
+                      placeholder="1405/09/22"
+                      [ngModel]="assignmentJalaliDate()"
+                      (ngModelChange)="assignmentJalaliDate.set($event)"
+                    />
+                    <button type="button" class="btn-inline-secondary" (click)="setTodayJalali()">
+                      ط§ظ…ط±ظˆط²
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-inline-save"
+                      (click)="saveAssignment()"
+                      [disabled]="isSavingAssignment()"
+                    >
+                      @if (isSavingAssignment()) {
+                        <i class="pi pi-spin pi-spinner"></i>
+                      } @else {
+                        <i class="pi pi-check"></i>
+                      }
+                      <span>ط°ط®غŒط±ظ‡</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-inline-secondary"
+                      (click)="clearAssignment()"
+                      [disabled]="isSavingAssignment()"
+                      title="ط­ط°ظپ طھط®طµغŒطµ"
+                    >
+                      ط­ط°ظپ
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-inline-cancel"
+                      (click)="cancelEditAssignment()"
+                      [disabled]="isSavingAssignment()"
+                    >
+                      ط§ظ†طµط±ط§ظپ
+                    </button>
+                  </div>
+                }
+              </span>
+            </div>
           </div>
 
           <!-- Quick Stats -->
@@ -2295,13 +2477,14 @@ export class TableStatsService {
                   <th style="width: 220px;">ط³ط·ط­ ط¯ط³طھط±ط³غŒ</th>
                   <th>ظ†ظ‚ط´â€Œظ‡ط§غŒ ظ…ظ†طھط³ط¨</th>
                   <th style="width: 170px;">ظ†ط´ط³طھâ€Œظ‡ط§غŒ ظپط¹ط§ظ„ / ط³ظ‚ظپ</th>
-                  <th style="width: 150px;">طھط§ط±غŒط® ط§ظ†ظ‚ط¶ط§</th>
+                  <th style="width: 140px;">طھط§ط±غŒط® ط§ظ†ظ‚ط¶ط§</th>
+                  <th style="min-width: 220px;">طھظˆط¶غŒط­ط§طھ</th>
                 </tr>
               </thead>
               <tbody>
                 @if (isLoadingUsers()) {
                   <tr>
-                    <td colspan="6" class="td-loading">
+                    <td colspan="7" class="td-loading">
                       <div class="loading-state">
                         <i class="pi pi-spin pi-spinner"></i>
                         <span>ط¯ط± ط­ط§ظ„ ط§ط³طھط®ط±ط§ط¬ ط²ظ†ط¯ظ‡ ع©ط§ط±ط¨ط±ط§ظ† ط§ط² ع©ط§طھط§ظ„ظˆع¯ ظ¾ط§غŒع¯ط§ظ‡ ط¯ط§ط¯ظ‡...</span>
@@ -2310,7 +2493,7 @@ export class TableStatsService {
                   </tr>
                 } @else if (filteredUsers().length === 0) {
                   <tr>
-                    <td colspan="6" class="td-empty">
+                    <td colspan="7" class="td-empty">
                       <div class="empty-state-card">
                         <i class="pi pi-users empty-icon"></i>
                         <span>ظ‡غŒع† ع©ط§ط±ط¨ط±غŒ ط¨ط§ ظپغŒظ„طھط±ظ‡ط§غŒ ظ…ط´ط®طµâ€Œط´ط¯ظ‡ غŒط§ظپطھ ظ†ط´ط¯.</span>
@@ -2397,6 +2580,55 @@ export class TableStatsService {
                         <span class="date-label td-ltr">
                           {{ formatDate(user.valid_until) }}
                         </span>
+                      </td>
+
+                      <td>
+                        @if (editingDescriptionUsername() === user.username) {
+                          <div class="desc-inline-edit">
+                            <input
+                              type="text"
+                              class="inline-input"
+                              placeholder="طھظˆط¶غŒط­ط§طھ ع©ط§ط±ط¨ط±..."
+                              [ngModel]="editingDescriptionText()"
+                              (ngModelChange)="editingDescriptionText.set($event)"
+                            />
+                            <button
+                              type="button"
+                              class="btn-inline-save"
+                              (click)="saveDescription(user)"
+                              [disabled]="savingDescriptionUsername() === user.username"
+                            >
+                              @if (savingDescriptionUsername() === user.username) {
+                                <i class="pi pi-spin pi-spinner"></i>
+                              } @else {
+                                <i class="pi pi-check"></i>
+                              }
+                              <span>ط°ط®غŒط±ظ‡</span>
+                            </button>
+                            <button
+                              type="button"
+                              class="btn-inline-cancel"
+                              (click)="cancelEditDescription()"
+                              [disabled]="savingDescriptionUsername() === user.username"
+                            >
+                              ط§ظ†طµط±ط§ظپ
+                            </button>
+                          </div>
+                        } @else {
+                          <div class="desc-cell">
+                            <span class="user-description-text">
+                              {{ user.description || 'â€”' }}
+                            </span>
+                            <button
+                              type="button"
+                              class="btn-inline-edit"
+                              (click)="startEditDescription(user)"
+                              title="ظˆغŒط±ط§غŒط´ طھظˆط¶غŒط­ط§طھ"
+                            >
+                              <i class="pi pi-pencil"></i>
+                            </button>
+                          </div>
+                        }
                       </td>
                     </tr>
                   }
@@ -2512,10 +2744,18 @@ import { ActivatedRoute, RouterModule } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { ConnectionService } from '../../connections/services/connection.service';
 import { DatabaseConnection } from '../../connections/models/connection.models';
-import { CategoryTreeNode } from '../../catalog/models/catalog.models';
+import { CategoryTreeNode, PaginatedTreeResponse, TreeNodeItem } from '../../catalog/models/catalog.models';
 import { DbUserService } from '../services/db-user.service';
-import { DatabaseUserItem } from '../models/db-user.models';
+import { DatabaseUserItem, DbUserMonitorResponse } from '../models/db-user.models';
+import { UserManagementService } from '../services/user-management.service';
+import { UserItem } from '../models/access-control.models';
 import { PaginationComponent } from '../../../shared/components/pagination/pagination.component';
+import {
+  formatJalaliDisplay,
+  isoToJalaliInput,
+  jalaliInputToIso,
+  todayJalaliInput,
+} from '../../../shared/utils/jalali-date.util';
 
 export type UserFilterType = 'ALL' | 'ACTIVE';
 
@@ -2541,10 +2781,12 @@ export interface DbTreeCategoryNode {
 export class DbUserMonitorComponent implements OnInit {
   private readonly connectionService = inject(ConnectionService);
   private readonly dbUserService = inject(DbUserService);
+  private readonly userManagementService = inject(UserManagementService);
   private readonly route = inject(ActivatedRoute);
 
   // Notifications
   errorMessage = signal<string | null>(null);
+  successMessage = signal<string | null>(null);
 
   // Backend state
   categories = signal<CategoryTreeNode[]>([]);
@@ -2560,8 +2802,22 @@ export class DbUserMonitorComponent implements OnInit {
   // Tree expansion state
   expandedCategoryIds = signal<Set<string>>(new Set<string>());
 
-  // Users list state
+  // Users list & governance metadata state
+  monitorMetadata = signal<DbUserMonitorResponse | null>(null);
   users = signal<DatabaseUserItem[]>([]);
+  catalogUsers = signal<UserItem[]>([]);
+
+  // Inline Expert Assignment state (US2)
+  isEditingAssignment = signal<boolean>(false);
+  isSavingAssignment = signal<boolean>(false);
+  assignmentExpertId = signal<string | null>(null);
+  assignmentExpertName = signal<string>('');
+  assignmentJalaliDate = signal<string>('');
+
+  // Inline Per-User Description state (US3)
+  editingDescriptionUsername = signal<string | null>(null);
+  editingDescriptionText = signal<string>('');
+  savingDescriptionUsername = signal<string | null>(null);
   isLoadingUsers = signal<boolean>(false);
   isUnsupportedEngine = signal<boolean>(false);
   unsupportedEngineMessage = signal<string | null>(null);
@@ -2759,7 +3015,7 @@ export class DbUserMonitorComponent implements OnInit {
     return this.expandedCategoryIds().has(node.id);
   }
 
-  // Toggles expand/collapse state for a category node
+  // Toggles expand/collapse state for a category node and lazy-loads children if needed
   toggleCategory(node: DbTreeCategoryNode, event?: Event): void {
     if (event) event.stopPropagation();
     const currentlyExpanded = this.isCategoryExpanded(node);
@@ -2768,8 +3024,69 @@ export class DbUserMonitorComponent implements OnInit {
       next.delete(node.id);
     } else {
       next.add(node.id);
+      if (!node.isUncategorized && node.children.length === 0) {
+        const target = this.findCategoryById(this.categories(), node.id);
+        if (target && (target.has_children || (target.children_count ?? 0) > 0) && target.children.length === 0) {
+          this.connectionService
+            .getCategoryTreePage({ parent_id: node.id, node_type: 'category' })
+            .subscribe({
+              next: (res: PaginatedTreeResponse) => {
+                const childNodes = (res.items || []).map((item) => this.mapTreeItemToCategoryNode(item));
+                this.categories.update((cats) => this.attachChildrenToCategory(cats, node.id, childNodes));
+              },
+              error: () => {},
+            });
+        }
+      }
     }
     this.expandedCategoryIds.set(next);
+  }
+
+  private mapTreeItemToCategoryNode(item: TreeNodeItem): CategoryTreeNode {
+    return {
+      id: item.id,
+      name: item.name,
+      description: item.metadata?.['description'] ?? null,
+      parent_id: item.parent_id ?? null,
+      status: item.metadata?.['status'] ?? 'ACTIVE',
+      assigned_tables_count: item.metadata?.['assigned_tables_count'] ?? 0,
+      children_count: item.metadata?.['subcategories_count'] ?? item.child_count,
+      has_children: item.has_children,
+      child_count: item.child_count,
+      tables: [],
+      databases: [],
+      children: [],
+    };
+  }
+
+  private findCategoryById(nodes: CategoryTreeNode[], id: string): CategoryTreeNode | null {
+    for (const node of nodes) {
+      if (node.id === id) return node;
+      if (node.children?.length) {
+        const found = this.findCategoryById(node.children, id);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  private attachChildrenToCategory(
+    nodes: CategoryTreeNode[],
+    parentId: string,
+    children: CategoryTreeNode[]
+  ): CategoryTreeNode[] {
+    return nodes.map((node) => {
+      if (node.id === parentId) {
+        return { ...node, children };
+      }
+      if (node.children?.length) {
+        return {
+          ...node,
+          children: this.attachChildrenToCategory(node.children, parentId, children),
+        };
+      }
+      return node;
+    });
   }
 
   // Resets tree search and engine filters
@@ -2837,15 +3154,26 @@ export class DbUserMonitorComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadData();
+    this.loadCatalogUsers();
+  }
+
+  loadCatalogUsers(): void {
+    this.userManagementService.getUsers({ page: 1, page_size: 100, status: 'ACTIVE' }).subscribe({
+      next: (res) => this.catalogUsers.set(res?.items || []),
+      error: () => {},
+    });
   }
 
   loadData(): void {
     this.isLoadingConnections.set(true);
     forkJoin({
-      categories: this.connectionService.getCategoryTree(),
+      categoriesRes: this.connectionService.getCategoryTreePage(),
       connections: this.connectionService.getConnections(),
     }).subscribe({
-      next: ({ categories, connections }) => {
+      next: ({ categoriesRes, connections }) => {
+        const categories = Array.isArray(categoriesRes)
+          ? categoriesRes
+          : (categoriesRes?.items || []).map((item) => this.mapTreeItemToCategoryNode(item));
         this.categories.set(categories);
         this.connections.set(connections);
         this.isLoadingConnections.set(false);
@@ -2886,15 +3214,18 @@ export class DbUserMonitorComponent implements OnInit {
 
   loadUsers(connectionId: string): void {
     this.isLoadingUsers.set(true);
+    this.monitorMetadata.set(null);
     this.users.set([]);
     this.currentPage.set(1);
     this.isUnsupportedEngine.set(false);
     this.unsupportedEngineMessage.set(null);
     this.errorMessage.set(null);
+    this.isEditingAssignment.set(false);
 
     this.dbUserService.getDatabaseUsers(connectionId).subscribe({
-      next: (dbUsers) => {
-        this.users.set(dbUsers);
+      next: (res) => {
+        this.monitorMetadata.set(res);
+        this.users.set(res.users || []);
         this.isLoadingUsers.set(false);
       },
       error: (err) => {
@@ -2923,6 +3254,10 @@ export class DbUserMonitorComponent implements OnInit {
     }
   }
 
+  formatJalali(isoString: string | null | undefined): string {
+    return formatJalaliDisplay(isoString) || 'â€”';
+  }
+
   formatDate(dateStr: string | null): string {
     if (!dateStr || dateStr.toLowerCase() === 'infinity') {
       return 'ظ†ط§ظ…ط­ط¯ظˆط¯ (ط¯ط§ط¦ظ…غŒ)';
@@ -2938,6 +3273,151 @@ export class DbUserMonitorComponent implements OnInit {
     } catch {
       return dateStr;
     }
+  }
+
+  startEditAssignment(): void {
+    const meta = this.monitorMetadata();
+    const conn = this.selectedConnection();
+    const expertId = meta?.assigned_expert_id ?? null;
+    const expertName = meta?.assigned_expert_name ?? '';
+    const assignedAt = meta?.assigned_at ?? null;
+
+    if (!conn) return;
+    this.assignmentExpertId.set(expertId);
+    this.assignmentExpertName.set(expertName);
+    this.assignmentJalaliDate.set(assignedAt ? isoToJalaliInput(assignedAt) : todayJalaliInput());
+    this.isEditingAssignment.set(true);
+  }
+
+  cancelEditAssignment(): void {
+    this.isEditingAssignment.set(false);
+  }
+
+  onCatalogExpertSelect(userId: string): void {
+    if (!userId) {
+      this.assignmentExpertId.set(null);
+      return;
+    }
+    const found = this.catalogUsers().find((u) => u.id === userId);
+    this.assignmentExpertId.set(userId);
+    if (found) {
+      this.assignmentExpertName.set((found.full_name || found.username).trim());
+    }
+  }
+
+  onExpertNameInput(name: string): void {
+    this.assignmentExpertName.set(name);
+    const currentId = this.assignmentExpertId();
+    if (currentId) {
+      const found = this.catalogUsers().find((u) => u.id === currentId);
+      const expected = found ? (found.full_name || found.username).trim() : '';
+      if (name.trim() !== expected) {
+        this.assignmentExpertId.set(null);
+      }
+    }
+  }
+
+  setTodayJalali(): void {
+    this.assignmentJalaliDate.set(todayJalaliInput());
+  }
+
+  saveAssignment(): void {
+    const conn = this.selectedConnection();
+    if (!conn || this.isSavingAssignment()) return;
+
+    const trimmedName = this.assignmentExpertName().trim();
+    const expertId = this.assignmentExpertId();
+    const dateInput = this.assignmentJalaliDate().trim();
+
+    let assignedAtIso: string | null = null;
+    if (expertId || trimmedName) {
+      if (dateInput) {
+        assignedAtIso = jalaliInputToIso(dateInput);
+        if (!assignedAtIso) {
+          this.showError('ظپط±ظ…طھ طھط§ط±غŒط® ط´ظ…ط³غŒ ظ†ط§ظ…ط¹طھط¨ط± ط§ط³طھ. ظ„ط·ظپط§ظ‹ طھط§ط±غŒط® ط±ط§ ط¨ظ‡ طµظˆط±طھ YYYY/MM/DD ظˆط§ط±ط¯ ع©ظ†غŒط¯.');
+          return;
+        }
+      }
+    }
+
+    this.isSavingAssignment.set(true);
+    this.dbUserService
+      .updateConnectionAssignment(conn.id, {
+        assigned_expert_id: expertId,
+        assigned_expert_name: trimmedName || null,
+        assigned_at: assignedAtIso,
+      })
+      .subscribe({
+        next: (res) => {
+          this.isSavingAssignment.set(false);
+          this.isEditingAssignment.set(false);
+          this.monitorMetadata.update((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  assigned_expert_id: res.assigned_expert_id,
+                  assigned_expert_name: res.assigned_expert_name,
+                  assigned_at: res.assigned_at,
+                }
+              : prev
+          );
+          this.showSuccess('ط§ط·ظ„ط§ط¹ط§طھ ع©ط§ط±ط´ظ†ط§ط³ ظ…ط³ط¦ظˆظ„ ظ¾ط§غŒع¯ط§ظ‡ ط¯ط§ط¯ظ‡ ط¨ط§ ظ…ظˆظپظ‚غŒطھ ط°ط®غŒط±ظ‡ ط´ط¯.');
+        },
+        error: (err) => {
+          this.isSavingAssignment.set(false);
+          this.showError('ط®ط·ط§ ط¯ط± ط°ط®غŒط±ظ‡ ط§ط·ظ„ط§ط¹ط§طھ ع©ط§ط±ط´ظ†ط§ط³ ظ…ط³ط¦ظˆظ„: ' + (err.error?.detail || err.message));
+        },
+      });
+  }
+
+  clearAssignment(): void {
+    this.assignmentExpertId.set(null);
+    this.assignmentExpertName.set('');
+    this.assignmentJalaliDate.set('');
+    this.saveAssignment();
+  }
+
+  startEditDescription(user: DatabaseUserItem): void {
+    this.editingDescriptionUsername.set(user.username);
+    this.editingDescriptionText.set(user.description ?? '');
+  }
+
+  cancelEditDescription(): void {
+    this.editingDescriptionUsername.set(null);
+    this.editingDescriptionText.set('');
+  }
+
+  saveDescription(user: DatabaseUserItem): void {
+    const conn = this.selectedConnection();
+    if (!conn || this.savingDescriptionUsername()) return;
+
+    const textVal = this.editingDescriptionText().trim();
+    const payloadDesc = textVal.length > 0 ? textVal : null;
+
+    this.savingDescriptionUsername.set(user.username);
+    this.dbUserService
+      .updateDbUserDescription(conn.id, user.username, payloadDesc)
+      .subscribe({
+        next: (res) => {
+          this.savingDescriptionUsername.set(null);
+          this.editingDescriptionUsername.set(null);
+          this.users.update((list) =>
+            list.map((u) =>
+              u.username === user.username ? { ...u, description: res.description } : u
+            )
+          );
+          this.showSuccess(`طھظˆط¶غŒط­ط§طھ ع©ط§ط±ط¨ط± '${user.username}' ط¨ط§ ظ…ظˆظپظ‚غŒطھ ط°ط®غŒط±ظ‡ ط´ط¯.`);
+        },
+        error: (err) => {
+          this.savingDescriptionUsername.set(null);
+          this.showError('ط®ط·ط§ ط¯ط± ط°ط®غŒط±ظ‡ طھظˆط¶غŒط­ط§طھ ع©ط§ط±ط¨ط±: ' + (err.error?.detail || err.message));
+        },
+      });
+  }
+
+  private showSuccess(msg: string): void {
+    this.successMessage.set(msg);
+    setTimeout(() => this.successMessage.set(null), 5000);
   }
 
   private showError(msg: string): void {
@@ -3155,6 +3635,44 @@ export interface DatabaseUserItem {
   valid_until: string | null;
   member_of_roles: string[];
   active_sessions: number;
+  description: string | null;
+}
+
+export interface DbUserMonitorResponse {
+  connection_id: string;
+  server_host: string;
+  server_port: number;
+  engine_type: string;
+  database_name: string;
+  assigned_expert_id: string | null;
+  assigned_expert_name: string | null;
+  assigned_at: string | null;
+  users: DatabaseUserItem[];
+}
+
+export interface UpdateConnectionAssignmentRequest {
+  assigned_expert_id: string | null;
+  assigned_expert_name: string | null;
+  assigned_at: string | null;
+}
+
+export interface ConnectionAssignmentResponse {
+  connection_id: string;
+  assigned_expert_id: string | null;
+  assigned_expert_name: string | null;
+  assigned_at: string | null;
+}
+
+export interface UpdateDbUserDescriptionRequest {
+  description: string | null;
+}
+
+export interface DbUserDescriptionResponse {
+  connection_id: string;
+  db_username: string;
+  description: string | null;
+  updated_by_id: string | null;
+  updated_at: string;
 }
 
 === FILE: D:\datacatalog\frontend\src\app\features\access-control\roles\role-management.component.css ===
@@ -4673,6 +5191,8 @@ import {
 
 import { FormsModule } from "@angular/forms";
 import { RouterModule } from "@angular/router";
+import { of } from "rxjs";
+import { finalize, switchMap } from "rxjs/operators";
 import { HasPermissionDirective } from "../../../core/directives/has-permission.directive";
 import { RoleManagementService } from "../services/role-management.service";
 import {
@@ -4705,6 +5225,7 @@ export class RoleManagementComponent implements OnInit {
 
   // Roles list state
   rawRoles = signal<RoleItem[]>([]);
+  totalRoles = signal<number>(0);
   currentPage = signal<number>(1);
   pageSize = signal<number>(5);
   availablePageSizes = [5, 10, 20, 50];
@@ -4762,25 +5283,23 @@ export class RoleManagementComponent implements OnInit {
   });
 
   paginatedRoles = computed<RoleItem[]>(() => {
-    const all = this.filteredRoles();
-    const start = (this.currentPage() - 1) * this.pageSize();
-    return all.slice(start, start + this.pageSize());
+    return this.filteredRoles();
   });
 
   totalPages = computed<number>(() => {
-    const count = this.filteredRoles().length;
+    const count = this.totalRoles();
     return Math.max(1, Math.ceil(count / this.pageSize()));
   });
 
   pageDisplayStart = computed<number>(() => {
-    if (this.filteredRoles().length === 0) return 0;
+    if (this.totalRoles() === 0) return 0;
     return (this.currentPage() - 1) * this.pageSize() + 1;
   });
 
   pageDisplayEnd = computed<number>(() => {
     return Math.min(
       this.currentPage() * this.pageSize(),
-      this.filteredRoles().length,
+      this.totalRoles(),
     );
   });
 
@@ -4822,26 +5341,36 @@ export class RoleManagementComponent implements OnInit {
     this.isLoading.set(true);
     this.errorMessage.set(null);
 
-    this.roleService.getAllRolesList().subscribe({
-      next: (roles) => {
-        this.isLoading.set(false);
-        this.rawRoles.set(roles);
+    const search = this.searchTerm().trim();
+    this.roleService
+      .getRoles({
+        page: this.currentPage(),
+        page_size: this.pageSize(),
+        ...(search ? { search } : {}),
+      })
+      .subscribe({
+        next: (resp) => {
+          this.isLoading.set(false);
+          const roles = Array.isArray(resp) ? resp : resp.items || [];
+          const total = Array.isArray(resp) ? roles.length : resp.total ?? roles.length;
+          this.rawRoles.set(roles);
+          this.totalRoles.set(total);
 
-        const current = this.selectedRole();
-        if (current) {
-          const fresh = roles.find((r) => r.id === current.id);
-          if (fresh) {
-            this.selectRole(fresh);
+          const current = this.selectedRole();
+          if (current) {
+            const fresh = roles.find((r) => r.id === current.id);
+            if (fresh) {
+              this.selectRole(fresh);
+            }
+          } else if (roles.length > 0 && !this.isCreateMode()) {
+            this.selectRole(roles[0]);
           }
-        } else if (roles.length > 0 && !this.isCreateMode()) {
-          this.selectRole(roles[0]);
-        }
-      },
-      error: (err) => {
-        this.isLoading.set(false);
-        this.showError(err?.error?.detail || "ط®ط·ط§ ط¯ط± ظپط±ط§ط®ظˆط§ظ†غŒ ظ„غŒط³طھ ظ†ظ‚ط´â€Œظ‡ط§.");
-      },
-    });
+        },
+        error: (err) => {
+          this.isLoading.set(false);
+          this.showError(err?.error?.detail || "ط®ط·ط§ ط¯ط± ظپط±ط§ط®ظˆط§ظ†غŒ ظ„غŒط³طھ ظ†ظ‚ط´â€Œظ‡ط§.");
+        },
+      });
   }
 
   loadPermissionsRegistry(): void {
@@ -4928,17 +5457,20 @@ export class RoleManagementComponent implements OnInit {
 
   onFilterChanged(): void {
     this.currentPage.set(1);
+    this.loadRoles();
   }
 
   goToPage(p: number): void {
     if (p >= 1 && p <= this.totalPages()) {
       this.currentPage.set(p);
+      this.loadRoles();
     }
   }
 
   changePageSize(newSize: number): void {
     this.pageSize.set(newSize);
     this.currentPage.set(1);
+    this.loadRoles();
   }
 
   switchSubTab(tab: "permissions" | "users"): void {
@@ -4992,36 +5524,29 @@ export class RoleManagementComponent implements OnInit {
         description: persianName,
       };
 
-      this.roleService.createRole(createDto).subscribe({
-        next: (created) => {
-          this.roleService
-            .updateRolePermissions(created.id, permissionPayload)
-            .subscribe({
-              next: () => {
-                this.isSaving.set(false);
-                this.isEditMode.set(false);
-                this.showSuccess(
-                  `ظ†ظ‚ط´ ط³ط§ط²ظ…ط§ظ†غŒ آ«${persianName}آ» ط¨ط§ ظ…ظˆظپظ‚غŒطھ ط«ط¨طھ ط´ط¯.`,
-                );
-                this.loadRoles();
-                this.selectRole(created);
-              },
-              error: () => {
-                this.isSaving.set(false);
-                this.isEditMode.set(false);
-                this.showSuccess(
-                  `ظ†ظ‚ط´ ط«ط¨طھ ط´ط¯طŒ ط§ظ…ط§ ط¯ط± ط°ط®غŒط±ظ‡ ظ…ط¬ظˆط²ظ‡ط§ ط®ط·ط§غŒغŒ ط±ط® ط¯ط§ط¯.`,
-                );
-                this.loadRoles();
-                this.selectRole(created);
-              },
-            });
-        },
-        error: (err) => {
-          this.isSaving.set(false);
-          this.showError(err?.error?.detail || "ط®ط·ط§ ط¯ط± ط«ط¨طھ ظ†ظ‚ط´ ط¬ط¯غŒط¯.");
-        },
-      });
+      this.roleService
+        .createRole(createDto)
+        .pipe(
+          switchMap((created) =>
+            this.roleService
+              .updateRolePermissions(created.id, permissionPayload)
+              .pipe(switchMap(() => of(created))),
+          ),
+          finalize(() => this.isSaving.set(false)),
+        )
+        .subscribe({
+          next: (created) => {
+            this.isEditMode.set(false);
+            this.showSuccess(
+              `ظ†ظ‚ط´ ط³ط§ط²ظ…ط§ظ†غŒ آ«${persianName}آ» ط¨ط§ ظ…ظˆظپظ‚غŒطھ ط«ط¨طھ ط´ط¯.`,
+            );
+            this.loadRoles();
+            this.selectRole(created);
+          },
+          error: (err) => {
+            this.showError(err?.error?.detail || "ط®ط·ط§ ط¯ط± ط«ط¨طھ ظ†ظ‚ط´ ط¬ط¯غŒط¯.");
+          },
+        });
     } else {
       const role = this.selectedRole();
       if (!role) {
@@ -5034,34 +5559,28 @@ export class RoleManagementComponent implements OnInit {
         description: persianName,
       };
 
-      this.roleService.updateRole(role.id, updateDto).subscribe({
-        next: (updated) => {
-          this.roleService
-            .updateRolePermissions(updated.id, permissionPayload)
-            .subscribe({
-              next: () => {
-                this.isSaving.set(false);
-                this.isEditMode.set(false);
-                this.showSuccess(
-                  `ط§ط·ظ„ط§ط¹ط§طھ ظˆ ظ…ط¬ظˆط²ظ‡ط§غŒ ظ†ظ‚ط´ آ«${persianName}آ» ط¨ط§ ظ…ظˆظپظ‚غŒطھ ط¨ظ‡â€Œط±ظˆط²ط±ط³ط§ظ†غŒ ط´ط¯.`,
-                );
-                this.loadRoles();
-              },
-              error: () => {
-                this.isSaving.set(false);
-                this.isEditMode.set(false);
-                this.showError(
-                  "ط§ط·ظ„ط§ط¹ط§طھ ظ†ظ‚ط´ ط°ط®غŒط±ظ‡ ط´ط¯ ط§ظ…ط§ ط¯ط± ط°ط®غŒط±ظ‡ ظ…ط¬ظˆط²ظ‡ط§ ط®ط·ط§غŒغŒ ط±ط® ط¯ط§ط¯.",
-                );
-                this.loadRoles();
-              },
-            });
-        },
-        error: (err) => {
-          this.isSaving.set(false);
-          this.showError(err?.error?.detail || "ط®ط·ط§ ط¯ط± ظˆغŒط±ط§غŒط´ ط§ط·ظ„ط§ط¹ط§طھ ظ†ظ‚ط´.");
-        },
-      });
+      this.roleService
+        .updateRole(role.id, updateDto)
+        .pipe(
+          switchMap((updated) =>
+            this.roleService
+              .updateRolePermissions(updated.id, permissionPayload)
+              .pipe(switchMap(() => of(updated))),
+          ),
+          finalize(() => this.isSaving.set(false)),
+        )
+        .subscribe({
+          next: () => {
+            this.isEditMode.set(false);
+            this.showSuccess(
+              `ط§ط·ظ„ط§ط¹ط§طھ ظˆ ظ…ط¬ظˆط²ظ‡ط§غŒ ظ†ظ‚ط´ آ«${persianName}آ» ط¨ط§ ظ…ظˆظپظ‚غŒطھ ط¨ظ‡â€Œط±ظˆط²ط±ط³ط§ظ†غŒ ط´ط¯.`,
+            );
+            this.loadRoles();
+          },
+          error: (err) => {
+            this.showError(err?.error?.detail || "ط®ط·ط§ ط¯ط± ظˆغŒط±ط§غŒط´ ط§ط·ظ„ط§ط¹ط§طھ ظ†ظ‚ط´.");
+          },
+        });
     }
   }
 
@@ -5122,7 +5641,13 @@ export class RoleManagementComponent implements OnInit {
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { DatabaseUserItem } from '../models/db-user.models';
+import {
+  ConnectionAssignmentResponse,
+  DbUserDescriptionResponse,
+  DbUserMonitorResponse,
+  UpdateConnectionAssignmentRequest,
+  UpdateDbUserDescriptionRequest,
+} from '../models/db-user.models';
 
 @Injectable({
   providedIn: 'root',
@@ -5132,10 +5657,38 @@ export class DbUserService {
   private readonly baseUrl = '/api/v1/connections';
 
   /**
-   * Retrieves active database users and roles for a specific connection.
+   * Retrieves active database users, roles, governance metadata, and annotations for a connection.
    */
-  getDatabaseUsers(connectionId: string): Observable<DatabaseUserItem[]> {
-    return this.http.get<DatabaseUserItem[]>(`${this.baseUrl}/${connectionId}/db-users`);
+  getDatabaseUsers(connectionId: string): Observable<DbUserMonitorResponse> {
+    return this.http.get<DbUserMonitorResponse>(`${this.baseUrl}/${connectionId}/db-users`);
+  }
+
+  /**
+   * Assigns, updates, or clears the responsible expert and assignment date for a connection.
+   */
+  updateConnectionAssignment(
+    connectionId: string,
+    payload: UpdateConnectionAssignmentRequest
+  ): Observable<ConnectionAssignmentResponse> {
+    return this.http.patch<ConnectionAssignmentResponse>(
+      `${this.baseUrl}/${connectionId}/assignment`,
+      payload
+    );
+  }
+
+  /**
+   * Upserts the governance description for a specific database user on a connection.
+   */
+  updateDbUserDescription(
+    connectionId: string,
+    dbUsername: string,
+    description: string | null
+  ): Observable<DbUserDescriptionResponse> {
+    const payload: UpdateDbUserDescriptionRequest = { description };
+    return this.http.patch<DbUserDescriptionResponse>(
+      `${this.baseUrl}/${connectionId}/db-users/${encodeURIComponent(dbUsername)}/description`,
+      payload
+    );
   }
 }
 
@@ -5310,11 +5863,11 @@ export class RoleManagementService {
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
+import { PaginatedTreeResponse } from '../../catalog/models/catalog.models';
 import {
   DirectPermissionRule,
   EffectivePermissionRow,
   PaginatedResponse,
-  PhysicalDatabaseNode,
   UserActivityItem,
   UserCreateDto,
   UserDetailData,
@@ -5431,12 +5984,32 @@ export class UserManagementService {
     });
   }
 
-  getPhysicalTree(): Observable<PhysicalDatabaseNode[]> {
-    return this.http.get<PhysicalDatabaseNode[]>('/api/v1/tables/tree/physical');
+  getPhysicalTree(options?: {
+    parent_id?: string;
+    node_type?: 'connection' | 'schema' | 'table';
+    cursor?: string;
+    limit?: number;
+  }): Observable<PaginatedTreeResponse> {
+    let params = new HttpParams();
+    if (options?.parent_id) params = params.set('parent_id', options.parent_id);
+    if (options?.node_type) params = params.set('node_type', options.node_type);
+    if (options?.cursor) params = params.set('cursor', options.cursor);
+    if (options?.limit !== undefined) params = params.set('limit', String(options.limit));
+    return this.http.get<PaginatedTreeResponse>('/api/v1/tables/tree/physical', { params });
   }
 
-  getCategoryTree(): Observable<any[]> {
-    return this.http.get<any[]>('/api/v1/categories/tree');
+  getCategoryTree(options?: {
+    parent_id?: string;
+    node_type?: 'category' | 'items';
+    cursor?: string;
+    limit?: number;
+  }): Observable<PaginatedTreeResponse> {
+    let params = new HttpParams();
+    if (options?.parent_id) params = params.set('parent_id', options.parent_id);
+    if (options?.node_type) params = params.set('node_type', options.node_type);
+    if (options?.cursor) params = params.set('cursor', options.cursor);
+    if (options?.limit !== undefined) params = params.set('limit', String(options.limit));
+    return this.http.get<PaginatedTreeResponse>('/api/v1/categories/tree', { params });
   }
 
   getAllConnections(): Observable<any[]> {
@@ -7455,6 +8028,8 @@ import {
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
+import { forkJoin, of } from 'rxjs';
+import { catchError, finalize, switchMap } from 'rxjs/operators';
 import { HasPermissionDirective } from '../../../core/directives/has-permission.directive';
 import { UserManagementService } from '../services/user-management.service';
 import { RoleManagementService } from '../services/role-management.service';
@@ -7634,23 +8209,21 @@ export class UserManagementComponent implements OnInit {
   });
 
   paginatedUsers = computed<UserRowViewModel[]>(() => {
-    const all = this.filteredUsers();
-    const start = (this.currentPage() - 1) * this.pageSize();
-    return all.slice(start, start + this.pageSize());
+    return this.filteredUsers();
   });
 
   totalPages = computed<number>(() => {
-    const count = this.filteredUsers().length;
+    const count = this.totalUsers();
     return Math.max(1, Math.ceil(count / this.pageSize()));
   });
 
   pageDisplayStart = computed<number>(() => {
-    if (this.filteredUsers().length === 0) return 0;
+    if (this.totalUsers() === 0) return 0;
     return (this.currentPage() - 1) * this.pageSize() + 1;
   });
 
   pageDisplayEnd = computed<number>(() => {
-    return Math.min(this.currentPage() * this.pageSize(), this.filteredUsers().length);
+    return Math.min(this.currentPage() * this.pageSize(), this.totalUsers());
   });
 
   readonly Math = Math;
@@ -7665,29 +8238,39 @@ export class UserManagementComponent implements OnInit {
     this.isLoading.set(true);
     this.errorMessage.set(null);
 
-    this.userService.getUsers({ page: 1, page_size: 1000 }).subscribe({
-      next: (resp) => {
-        this.isLoading.set(false);
-        const items = Array.isArray(resp) ? resp : resp.items || [];
-        this.rawUsers.set(items);
-        this.totalUsers.set(items.length);
+    const search = this.searchTerm().trim();
+    const status = this.filterStatus();
 
-        // If a user was previously selected, refresh selection
-        const current = this.selectedUser();
-        if (current) {
-          const fresh = items.find((u) => u.id === current.id);
-          if (fresh) {
-            this.selectUser(fresh);
+    this.userService
+      .getUsers({
+        page: this.currentPage(),
+        page_size: this.pageSize(),
+        ...(search ? { search } : {}),
+        ...(status && status !== 'ALL' ? { status } : {}),
+      })
+      .subscribe({
+        next: (resp) => {
+          this.isLoading.set(false);
+          const items = Array.isArray(resp) ? resp : resp.items || [];
+          const total = Array.isArray(resp) ? items.length : resp.total ?? items.length;
+          this.rawUsers.set(items);
+          this.totalUsers.set(total);
+
+          const current = this.selectedUser();
+          if (current) {
+            const fresh = items.find((u) => u.id === current.id);
+            if (fresh) {
+              this.selectUser(fresh);
+            }
+          } else if (items.length > 0 && !this.isCreateMode()) {
+            this.selectUser(items[0]);
           }
-        } else if (items.length > 0 && !this.isCreateMode()) {
-          this.selectUser(items[0]);
-        }
-      },
-      error: (err) => {
-        this.isLoading.set(false);
-        this.showError(err?.error?.detail || 'ط®ط·ط§ ط¯ط± ط¨ط§ط±ع¯ط°ط§ط±غŒ ظ„غŒط³طھ ع©ط§ط±ط¨ط±ط§ظ†.');
-      },
-    });
+        },
+        error: (err) => {
+          this.isLoading.set(false);
+          this.showError(err?.error?.detail || 'ط®ط·ط§ ط¯ط± ط¨ط§ط±ع¯ط°ط§ط±غŒ ظ„غŒط³طھ ع©ط§ط±ط¨ط±ط§ظ†.');
+        },
+      });
   }
 
   loadRoles(): void {
@@ -7699,8 +8282,9 @@ export class UserManagementComponent implements OnInit {
 
   loadPhysicalTree(): void {
     this.userService.getCategoryTree().subscribe({
-      next: (tree) => {
-        this.categoryTree.set(tree || []);
+      next: (res: any) => {
+        const tree = Array.isArray(res) ? res : (res?.items || []);
+        this.categoryTree.set(tree);
         const rootIds = new Set<string>();
         rootIds.add('uncategorized');
         const collectIds = (nodes: any[]) => {
@@ -7711,7 +8295,7 @@ export class UserManagementComponent implements OnInit {
             }
           }
         };
-        collectIds(tree || []);
+        collectIds(tree);
         this.expandedCategoryIds.set(rootIds);
       },
       error: () => {},
@@ -7723,8 +8307,21 @@ export class UserManagementComponent implements OnInit {
     });
 
     this.userService.getPhysicalTree().subscribe({
-      next: (tree) => {
-        this.physicalTree.set(tree);
+      next: (res: any) => {
+        const items = Array.isArray(res)
+          ? res
+          : (res?.items || []).map((item: any) => ({
+              id: item.id,
+              name: item.name,
+              database_name: item.metadata?.database_name ?? item.name,
+              engine_type: item.metadata?.engine_type ?? '',
+              host: item.metadata?.host ?? null,
+              port: item.metadata?.port ?? null,
+              owner: item.metadata?.owner ?? null,
+              is_active: item.metadata?.is_active ?? true,
+              schemas: [],
+            }));
+        this.physicalTree.set(items);
       },
       error: () => {},
     });
@@ -7849,17 +8446,20 @@ export class UserManagementComponent implements OnInit {
 
   onFilterChanged(): void {
     this.currentPage.set(1);
+    this.loadUsers();
   }
 
   goToPage(p: number): void {
     if (p >= 1 && p <= this.totalPages()) {
       this.currentPage.set(p);
+      this.loadUsers();
     }
   }
 
   changePageSize(newSize: number): void {
     this.pageSize.set(newSize);
     this.currentPage.set(1);
+    this.loadUsers();
   }
 
   // --- Role Management in Form ---
@@ -8011,53 +8611,37 @@ export class UserManagementComponent implements OnInit {
         role_ids: this.formSelectedRoleIds(),
       };
 
-      this.userService.createUser(createDto).subscribe({
-        next: (created) => {
-          // Assign databases
-          const dbIds = Array.from(this.formSelectedDatabaseIds());
-          this.userService.updateUserAssignedDatabases(created.id, dbIds).subscribe({
-            next: () => {
-              // Assign direct permissions
-              const permPayload = Array.from(this.userDirectPermissions()).map((act) => ({
-                resource_type: 'GLOBAL',
-                resource_id: null,
-                action: act,
-                effect: 'ALLOW',
-              }));
-              this.userService.bulkUpdateUserPermissions(created.id, permPayload).subscribe({
-                next: () => {
-                  this.isSaving.set(false);
-                  this.showSuccess(`ع©ط§ط±ط¨ط± آ«${created.full_name}آ» ط¨ط§ ظ…ظˆظپظ‚غŒطھ طھط¹ط±غŒظپ ظˆ ط¯ط³طھط±ط³غŒâ€Œظ‡ط§ ط«ط¨طھ ع¯ط±ط¯غŒط¯.`);
-                  this.isCreateMode.set(false);
-                  this.currentPage.set(1);
-                  this.loadUsers();
-                  this.selectUser(created);
-                },
-                error: (err) => {
-                  this.isSaving.set(false);
-                  this.showError(`ع©ط§ط±ط¨ط± طھط¹ط±غŒظپ ط´ط¯ ط§ظ…ط§ ط¯ط± ط°ط®غŒط±ظ‡ ظ…ط¬ظˆط²ظ‡ط§غŒ ط§ط®طھطµط§طµغŒ ط®ط·ط§غŒغŒ ط±ط® ط¯ط§ط¯: ${err?.error?.detail || err?.message || ''}`);
-                  this.isCreateMode.set(false);
-                  this.currentPage.set(1);
-                  this.loadUsers();
-                  this.selectUser(created);
-                },
-              });
-            },
-            error: (err) => {
-              this.isSaving.set(false);
-              this.showError(`ع©ط§ط±ط¨ط± آ«${created.full_name}آ» طھط¹ط±غŒظپ ط´ط¯طŒ ط§ظ…ط§ ط¯ط± طھط®طµغŒطµ ط¯غŒطھط§ط¨غŒط³ ط®ط·ط§غŒغŒ ط±ط® ط¯ط§ط¯: ${err?.error?.detail || err?.message || ''}`);
-              this.isCreateMode.set(false);
-              this.currentPage.set(1);
-              this.loadUsers();
-              this.selectUser(created);
-            },
-          });
-        },
-        error: (err) => {
-          this.isSaving.set(false);
-          this.showError(err?.error?.detail || err?.message || 'ط®ط·ط§ ط¯ط± ط«ط¨طھ ع©ط§ط±ط¨ط± ط¬ط¯غŒط¯.');
-        },
-      });
+      const dbIds = Array.from(this.formSelectedDatabaseIds());
+      const permPayload = Array.from(this.userDirectPermissions()).map((act) => ({
+        resource_type: 'GLOBAL',
+        resource_id: null,
+        action: act,
+        effect: 'ALLOW',
+      }));
+
+      this.userService
+        .createUser(createDto)
+        .pipe(
+          switchMap((created) =>
+            forkJoin([
+              this.userService.updateUserAssignedDatabases(created.id, dbIds),
+              this.userService.bulkUpdateUserPermissions(created.id, permPayload),
+            ]).pipe(switchMap(() => of(created))),
+          ),
+          finalize(() => this.isSaving.set(false)),
+        )
+        .subscribe({
+          next: (created) => {
+            this.showSuccess(`ع©ط§ط±ط¨ط± آ«${created.full_name}آ» ط¨ط§ ظ…ظˆظپظ‚غŒطھ طھط¹ط±غŒظپ ظˆ ط¯ط³طھط±ط³غŒâ€Œظ‡ط§ ط«ط¨طھ ع¯ط±ط¯غŒط¯.`);
+            this.isCreateMode.set(false);
+            this.currentPage.set(1);
+            this.loadUsers();
+            this.selectUser(created);
+          },
+          error: (err) => {
+            this.showError(err?.error?.detail || err?.message || 'ط®ط·ط§ ط¯ط± ط«ط¨طھ ع©ط§ط±ط¨ط± ط¬ط¯غŒط¯.');
+          },
+        });
     } else {
       const user = this.selectedUser();
       if (!user) {
@@ -8073,62 +8657,39 @@ export class UserManagementComponent implements OnInit {
         phone: this.formPhone().trim() ? this.formPhone().trim() : '',
         role_ids: this.formSelectedRoleIds(),
       };
+      const dbIds = Array.from(this.formSelectedDatabaseIds());
+      const permPayload = Array.from(this.userDirectPermissions()).map((act) => ({
+        resource_type: 'GLOBAL',
+        resource_id: null,
+        action: act,
+        effect: 'ALLOW',
+      }));
+      const pwd = this.formPassword();
 
-      this.userService.updateUser(user.id, updateDto).subscribe({
-        next: (updated) => {
-          const dbIds = Array.from(this.formSelectedDatabaseIds());
-          this.userService.updateUserAssignedDatabases(updated.id, dbIds).subscribe({
-            next: () => {
-              const permPayload = Array.from(this.userDirectPermissions()).map((act) => ({
-                resource_type: 'GLOBAL',
-                resource_id: null,
-                action: act,
-                effect: 'ALLOW',
-              }));
-              this.userService.bulkUpdateUserPermissions(updated.id, permPayload).subscribe({
-                next: () => {
-                  // If password was provided, reset it
-                  if (this.formPassword() && this.formPassword().length >= 8) {
-                    this.userService.resetPassword(user.id, this.formPassword()).subscribe({
-                      next: () => {
-                        this.isSaving.set(false);
-                        this.isEditMode.set(false);
-                        this.showSuccess(`ط§ط·ظ„ط§ط¹ط§طھطŒ ظ…ط¬ظˆط²ظ‡ط§ ظˆ ط¯ط³طھط±ط³غŒâ€Œظ‡ط§غŒ ع©ط§ط±ط¨ط± آ«${updated.full_name}آ» ط¨ط§ ظ…ظˆظپظ‚غŒطھ ط°ط®غŒط±ظ‡ ط´ط¯.`);
-                        this.loadUsers();
-                      },
-                      error: (err) => {
-                        this.isSaving.set(false);
-                        this.isEditMode.set(false);
-                        this.showError(`ط§ط·ظ„ط§ط¹ط§طھ ع©ط§ط±ط¨ط± ط°ط®غŒط±ظ‡ ط´ط¯ ط§ظ…ط§ ط¨ط§ط²ظ†ط´ط§ظ†غŒ ط±ظ…ط² ط¹ط¨ظˆط± ط¨ط§ ط®ط·ط§ ظ…ظˆط§ط¬ظ‡ ط´ط¯: ${err?.error?.detail || err?.message || ''}`);
-                        this.loadUsers();
-                      },
-                    });
-                  } else {
-                    this.isSaving.set(false);
-                    this.isEditMode.set(false);
-                    this.showSuccess(`ط§ط·ظ„ط§ط¹ط§طھطŒ ظ…ط¬ظˆط²ظ‡ط§ ظˆ ط¯ط³طھط±ط³غŒâ€Œظ‡ط§غŒ ع©ط§ط±ط¨ط± آ«${updated.full_name}آ» ط¨ط§ ظ…ظˆظپظ‚غŒطھ ط¨ظ‡â€Œط±ظˆط²ط±ط³ط§ظ†غŒ ط´ط¯.`);
-                    this.loadUsers();
-                  }
-                },
-                error: (err) => {
-                  this.isSaving.set(false);
-                  this.showError(`ط§ط·ظ„ط§ط¹ط§طھ ع©ط§ط±ط¨ط± ط°ط®غŒط±ظ‡ ط´ط¯ ط§ظ…ط§ ط¯ط± ط«ط¨طھ ظ…ط¬ظˆط²ظ‡ط§غŒ ط§ط®طھطµط§طµغŒ ط®ط·ط§غŒغŒ ط±ط® ط¯ط§ط¯: ${err?.error?.detail || err?.message || ''}`);
-                  this.loadUsers();
-                },
-              });
-            },
-            error: (err) => {
-              this.isSaving.set(false);
-              this.showError(`ط§ط·ظ„ط§ط¹ط§طھ ع©ط§ط±ط¨ط± ط°ط®غŒط±ظ‡ ط´ط¯ ط§ظ…ط§ ط¨ظ‡â€Œط±ظˆط²ط±ط³ط§ظ†غŒ ط¯ط³طھط±ط³غŒâ€Œظ‡ط§غŒ ظ¾ط§غŒع¯ط§ظ‡ ط¯ط§ط¯ظ‡ ط¨ط§ ط®ط·ط§ ظ…ظˆط§ط¬ظ‡ ع¯ط±ط¯غŒط¯: ${err?.error?.detail || err?.message || ''}`);
-              this.loadUsers();
-            },
-          });
-        },
-        error: (err) => {
-          this.isSaving.set(false);
-          this.showError(err?.error?.detail || err?.message || 'ط®ط·ط§ ط¯ط± ظˆغŒط±ط§غŒط´ ط§ط·ظ„ط§ط¹ط§طھ ع©ط§ط±ط¨ط±.');
-        },
-      });
+      this.userService
+        .updateUser(user.id, updateDto)
+        .pipe(
+          switchMap((updated) =>
+            forkJoin([
+              this.userService.updateUserAssignedDatabases(updated.id, dbIds),
+              this.userService.bulkUpdateUserPermissions(updated.id, permPayload),
+              pwd && pwd.length >= 8
+                ? this.userService.resetPassword(user.id, pwd).pipe(catchError(() => of(null)))
+                : of(null),
+            ]).pipe(switchMap(() => of(updated))),
+          ),
+          finalize(() => this.isSaving.set(false)),
+        )
+        .subscribe({
+          next: (updated) => {
+            this.isEditMode.set(false);
+            this.showSuccess(`ط§ط·ظ„ط§ط¹ط§طھطŒ ظ…ط¬ظˆط²ظ‡ط§ ظˆ ط¯ط³طھط±ط³غŒâ€Œظ‡ط§غŒ ع©ط§ط±ط¨ط± آ«${updated.full_name}آ» ط¨ط§ ظ…ظˆظپظ‚غŒطھ ط¨ظ‡â€Œط±ظˆط²ط±ط³ط§ظ†غŒ ط´ط¯.`);
+            this.loadUsers();
+          },
+          error: (err) => {
+            this.showError(err?.error?.detail || err?.message || 'ط®ط·ط§ ط¯ط± ظˆغŒط±ط§غŒط´ ط§ط·ظ„ط§ط¹ط§طھ ع©ط§ط±ط¨ط±.');
+          },
+        });
     }
   }
 
@@ -8291,6 +8852,7 @@ import {
 import { FormsModule } from "@angular/forms";
 import { Router } from "@angular/router";
 import { AuthService } from "../../core/auth/auth.service";
+import { environment } from "../../../environments/environment";
 
 @Component({
   selector: "app-login",
@@ -8384,46 +8946,48 @@ import { AuthService } from "../../core/auth/auth.service";
           </button>
         </form>
 
-        <!-- Divider -->
-        <div class="divider">
-          <span>غŒط§ ظˆط±ظˆط¯ ط³ط±غŒط¹ ط¢ط²ظ…ط§غŒط´غŒ (Demo Access)</span>
-        </div>
+        @if (showDemoAccess) {
+          <!-- Divider -->
+          <div class="divider">
+            <span>غŒط§ ظˆط±ظˆط¯ ط³ط±غŒط¹ ط¢ط²ظ…ط§غŒط´غŒ (Demo Access)</span>
+          </div>
 
-        <!-- 3 One-Click Demo Login Buttons -->
-        <div class="demo-buttons-grid">
-          <button
-            type="button"
-            class="btn-demo demo-admin"
-            (click)="loginWithDemo('admin', 'Admin#2026')"
-            [disabled]="isLoading()"
-          >
-            <div class="demo-role-badge">SuperAdmin</div>
-            <div class="demo-title">ظˆط±ظˆط¯ ط¨ظ‡ ط¹ظ†ظˆط§ظ† ظ…ط¯غŒط± ط§ط±ط´ط¯</div>
-            <div class="demo-desc mono-font">admin / Admin#2026</div>
-          </button>
+          <!-- 3 One-Click Demo Login Buttons -->
+          <div class="demo-buttons-grid">
+            <button
+              type="button"
+              class="btn-demo demo-admin"
+              (click)="loginWithDemo('admin', 'Admin#2026')"
+              [disabled]="isLoading()"
+            >
+              <div class="demo-role-badge">SuperAdmin</div>
+              <div class="demo-title">ظˆط±ظˆط¯ ط¨ظ‡ ط¹ظ†ظˆط§ظ† ظ…ط¯غŒط± ط§ط±ط´ط¯</div>
+              <div class="demo-desc mono-font">admin / Admin#2026</div>
+            </button>
 
-          <button
-            type="button"
-            class="btn-demo demo-steward"
-            (click)="loginWithDemo('steward', 'Steward#2026')"
-            [disabled]="isLoading()"
-          >
-            <div class="demo-role-badge">Data Steward</div>
-            <div class="demo-title">ظˆط±ظˆط¯ ط¨ظ‡ ط¹ظ†ظˆط§ظ† ط±ط§ظ‡ط¨ط± ط¯ط§ط¯ظ‡</div>
-            <div class="demo-desc mono-font">steward / Steward#2026</div>
-          </button>
+            <button
+              type="button"
+              class="btn-demo demo-steward"
+              (click)="loginWithDemo('steward', 'Steward#2026')"
+              [disabled]="isLoading()"
+            >
+              <div class="demo-role-badge">Data Steward</div>
+              <div class="demo-title">ظˆط±ظˆط¯ ط¨ظ‡ ط¹ظ†ظˆط§ظ† ط±ط§ظ‡ط¨ط± ط¯ط§ط¯ظ‡</div>
+              <div class="demo-desc mono-font">steward / Steward#2026</div>
+            </button>
 
-          <button
-            type="button"
-            class="btn-demo demo-analyst"
-            (click)="loginWithDemo('analyst', 'Analyst#2026')"
-            [disabled]="isLoading()"
-          >
-            <div class="demo-role-badge">Data Analyst</div>
-            <div class="demo-title">ظˆط±ظˆط¯ ط¨ظ‡ ط¹ظ†ظˆط§ظ† طھط­ظ„غŒظ„ع¯ط± ط¯ط§ط¯ظ‡</div>
-            <div class="demo-desc mono-font">analyst / Analyst#2026</div>
-          </button>
-        </div>
+            <button
+              type="button"
+              class="btn-demo demo-analyst"
+              (click)="loginWithDemo('analyst', 'Analyst#2026')"
+              [disabled]="isLoading()"
+            >
+              <div class="demo-role-badge">Data Analyst</div>
+              <div class="demo-title">ظˆط±ظˆط¯ ط¨ظ‡ ط¹ظ†ظˆط§ظ† طھط­ظ„غŒظ„ع¯ط± ط¯ط§ط¯ظ‡</div>
+              <div class="demo-desc mono-font">analyst / Analyst#2026</div>
+            </button>
+          </div>
+        }
 
         <!-- Footer -->
         <div class="login-footer">
@@ -8626,12 +9190,17 @@ export class LoginComponent {
   readonly isLoading = signal<boolean>(false);
   readonly errorMessage = signal<string | null>(null);
 
+  get showDemoAccess(): boolean {
+    return !environment.production;
+  }
+
   onLogin(): void {
     if (!this.username || !this.password) return;
     this.executeAuth(this.username, this.password);
   }
 
   loginWithDemo(u: string, p: string): void {
+    if (!this.showDemoAccess) return;
     this.username = u;
     this.password = p;
     this.executeAuth(u, p);
@@ -9193,6 +9762,33 @@ export class LoginComponent {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
+/* Knowledge Base link & typed source chips */
+.btn-kb-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: #f3e8ff;
+  color: #6b21a8;
+  text-decoration: none;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.source-chip-table {
+  background: #eff6ff !important;
+  border-color: #bfdbfe !important;
+  color: #1d4ed8 !important;
+}
+
+.source-chip-document {
+  background: #faf5ff !important;
+  border: 1px solid #e9d5ff !important;
+  color: #7e22ce !important;
+  cursor: default;
+}
+
 === FILE: D:\datacatalog\frontend\src\app\features\catalog\components\ai-copilot-drawer\ai-copilot-drawer.component.html ===
 @if (visible()) {
   <div class="copilot-backdrop" (click)="close()">
@@ -9277,6 +9873,16 @@ export class LoginComponent {
               }
             </button>
           }
+
+          <a
+            routerLink="/ai/knowledge-base"
+            class="btn-kb-link"
+            (click)="close()"
+            title="ظ…ط¯غŒط±غŒطھ ط§ط³ظ†ط§ط¯ ظ¾ط±ظˆعکظ‡ ظˆ ظ¾ط§غŒع¯ط§ظ‡ ط¯ط§ظ†ط´"
+          >
+            <i class="pi pi-book"></i>
+            <span>ظ¾ط§غŒع¯ط§ظ‡ ط¯ط§ظ†ط´ ظˆ ط§ط³ظ†ط§ط¯ ظ¾ط±ظˆعکظ‡</span>
+          </a>
         </div>
 
         @if (indexSummary(); as summary) {
@@ -9343,23 +9949,38 @@ export class LoginComponent {
 
                   @if (msg.sources && msg.sources.length > 0) {
                     <div class="message-sources">
-                      <div class="sources-label">ط¬ط¯ط§ظˆظ„ ظ…ط±طھط¨ط·:</div>
+                      <div class="sources-label">ظ…ظ†ط§ط¨ط¹ ظ…ط±طھط¨ط·:</div>
                       <div class="sources-chips">
-                        @for (src of msg.sources; track src.table_id) {
-                          <button
-                            type="button"
-                            class="source-chip"
-                            (click)="onSourceClick(src)"
-                            [title]="'ظ…ط´ط§ظ‡ط¯ظ‡ ط´ظ†ط§ط³ظ†ط§ظ…ظ‡ ط¬ط¯ظˆظ„ ' + src.table_name"
-                          >
-                            <i class="pi pi-table"></i>
-                            <span class="source-path mono-font">
-                              {{ src.database_name }}.{{ src.schema_name }}.{{ src.table_name }}
+                        @for (src of msg.sources; track $index) {
+                          @if (isDocumentSource(src)) {
+                            <span
+                              class="source-chip source-chip-document"
+                              [title]="src.document_title"
+                            >
+                              <i class="pi pi-file-pdf"></i>
+                              <span class="source-path mono-font">
+                                {{ src.filename }}@if (src.page_number) { (طµظپط­ظ‡ {{ src.page_number }})}
+                              </span>
+                              <span class="source-score">
+                                {{ formatRelevancePercent(src.relevance_score) }}%
+                              </span>
                             </span>
-                            <span class="source-score">
-                              {{ formatRelevancePercent(src.relevance_score) }}%
-                            </span>
-                          </button>
+                          } @else {
+                            <button
+                              type="button"
+                              class="source-chip source-chip-table"
+                              (click)="onSourceClick(src)"
+                              [title]="'ظ…ط´ط§ظ‡ط¯ظ‡ ط´ظ†ط§ط³ظ†ط§ظ…ظ‡ ط¬ط¯ظˆظ„ ' + src.table_name"
+                            >
+                              <i class="pi pi-table"></i>
+                              <span class="source-path mono-font">
+                                {{ src.database_name }}.{{ src.schema_name }}.{{ src.table_name }}
+                              </span>
+                              <span class="source-score">
+                                {{ formatRelevancePercent(src.relevance_score) }}%
+                              </span>
+                            </button>
+                          }
                         }
                       </div>
                     </div>
@@ -9451,11 +10072,14 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import {
   AiAskSource,
   AiCopilotService,
   AiHealthResponse,
   AiIndexResponse,
+  DocumentAiSource,
+  TableAiSource,
 } from '../../services/ai-copilot.service';
 import { RbacService } from '../../../../core/auth/rbac.service';
 
@@ -9471,7 +10095,7 @@ export interface CopilotMessage {
 @Component({
   selector: 'app-ai-copilot-drawer',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, RouterLink],
   templateUrl: './ai-copilot-drawer.component.html',
   styleUrls: ['./ai-copilot-drawer.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -9636,9 +10260,19 @@ export class AiCopilotDrawerComponent {
     });
   }
 
+  isDocumentSource(source: AiAskSource): source is DocumentAiSource {
+    return source.source_type === 'DOCUMENT';
+  }
+
+  isTableSource(source: AiAskSource): source is TableAiSource {
+    return source.source_type !== 'DOCUMENT';
+  }
+
   onSourceClick(source: AiAskSource): void {
-    this.selectTable.emit(source.table_id);
-    this.visible.set(false);
+    if (this.isTableSource(source)) {
+      this.selectTable.emit(source.table_id);
+      this.visible.set(false);
+    }
   }
 
   formatRelevancePercent(score: number): number {
@@ -9965,6 +10599,785 @@ export class InlineDescEditorComponent {
   }
 }
 
+=== FILE: D:\datacatalog\frontend\src\app\features\catalog\components\knowledge-base\knowledge-base.component.css ===
+.kb-page {
+  padding: 24px;
+  max-width: 1200px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.kb-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.kb-title {
+  margin: 0 0 6px;
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.kb-subtitle {
+  margin: 0;
+  color: #475569;
+  font-size: 0.92rem;
+}
+
+.kb-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  color: #1e293b;
+  text-decoration: none;
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+
+.kb-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  font-size: 0.9rem;
+}
+
+.kb-alert-error {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+}
+
+.kb-alert-success {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #15803d;
+}
+
+.kb-upload-card,
+.kb-table-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 20px;
+}
+
+.kb-section-title {
+  margin: 0 0 14px;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.kb-dropzone {
+  border: 2px dashed #cbd5e1;
+  border-radius: 10px;
+  padding: 24px;
+  text-align: center;
+  background: #f8fafc;
+  transition: border-color 0.2s, background 0.2s;
+  margin-bottom: 16px;
+}
+
+.kb-dropzone-active {
+  border-color: #6366f1;
+  background: #eef2ff;
+}
+
+.kb-file-input {
+  display: none;
+}
+
+.kb-dropzone-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: #334155;
+}
+
+.kb-upload-icon {
+  font-size: 2rem;
+  color: #6366f1;
+}
+
+.kb-selected-name {
+  font-weight: 600;
+  color: #4f46e5;
+}
+
+.kb-upload-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.kb-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kb-field label {
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: #475569;
+}
+
+.kb-field input,
+.kb-field select,
+.kb-filters select {
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  background: #fff;
+}
+
+.kb-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 18px;
+  border-radius: 8px;
+  border: none;
+  background: #4f46e5;
+  color: #ffffff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.kb-btn-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.kb-table-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.kb-filters {
+  display: flex;
+  gap: 8px;
+}
+
+.kb-table-wrapper {
+  overflow-x: auto;
+}
+
+.kb-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.kb-table th,
+.kb-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: right;
+}
+
+.kb-table th {
+  background: #f8fafc;
+  font-weight: 600;
+  color: #475569;
+}
+
+.kb-doc-title {
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.kb-doc-filename {
+  font-size: 0.78rem;
+  color: #64748b;
+}
+
+.kb-scope-badge {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #e0e7ff;
+  color: #3730a3;
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.kb-status-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.status-pending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.status-indexing {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.status-ready {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.status-failed {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.kb-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.kb-btn-icon {
+  padding: 6px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  color: #334155;
+  cursor: pointer;
+}
+
+.kb-btn-danger {
+  color: #dc2626;
+  border-color: #fecaca;
+}
+
+.kb-pagination {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.kb-btn-page {
+  padding: 6px 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.kb-empty {
+  padding: 32px;
+  text-align: center;
+  color: #64748b;
+}
+
+.mono-font {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+=== FILE: D:\datacatalog\frontend\src\app\features\catalog\components\knowledge-base\knowledge-base.component.html ===
+<div class="kb-page" dir="rtl">
+  <header class="kb-header">
+    <div>
+      <h1 class="kb-title">ظ¾ط§غŒع¯ط§ظ‡ ط¯ط§ظ†ط´ ظˆ ط§ط³ظ†ط§ط¯ ظ¾ط±ظˆعکظ‡</h1>
+      <p class="kb-subtitle">
+        ظ…ط¯غŒط±غŒطھ ط§ط³ظ†ط§ط¯ ظ…ط±ط¬ط¹ ظ¾ط±ظˆعکظ‡ (PDFطŒ WordطŒ MarkdownطŒ TXT) ط¨ط±ط§غŒ ظ¾ط§ط³ط®â€Œع¯ظˆغŒغŒ ظ…ط³طھظ†ط¯ ط¯ط³طھغŒط§ط± ظ‡ظˆط´ظ…ظ†ط¯ ظˆ طھظˆظ„غŒط¯ طھظˆط¶غŒط­ط§طھ ع©ط§طھط§ظ„ظˆع¯
+      </p>
+    </div>
+    <a routerLink="/catalog" class="kb-back-link">
+      <i class="pi pi-arrow-right"></i>
+      ط¨ط§ط²ع¯ط´طھ ط¨ظ‡ ع©ط§ظˆط´ع¯ط± ع©ط§طھط§ظ„ظˆع¯
+    </a>
+  </header>
+
+  @if (errorMessage(); as err) {
+    <div class="kb-alert kb-alert-error">
+      <i class="pi pi-exclamation-triangle"></i>
+      <span>{{ err }}</span>
+    </div>
+  }
+
+  @if (successMessage(); as ok) {
+    <div class="kb-alert kb-alert-success">
+      <i class="pi pi-check-circle"></i>
+      <span>{{ ok }}</span>
+    </div>
+  }
+
+  <!-- Upload Card (Permission-gated) -->
+  <section class="kb-upload-card" *hasPermission="['EDIT_DESCRIPTION', 'MANAGE_CONNECTIONS']">
+    <h2 class="kb-section-title">ط¨ط§ط±ع¯ط°ط§ط±غŒ ط³ظ†ط¯ ط¬ط¯غŒط¯</h2>
+
+    <div
+      class="kb-dropzone"
+      [class.kb-dropzone-active]="isDragging()"
+      (dragover)="onDragOver($event)"
+      (dragleave)="onDragLeave($event)"
+      (drop)="onDrop($event)"
+    >
+      <input
+        type="file"
+        id="kbFileInput"
+        class="kb-file-input"
+        accept=".pdf,.docx,.md,.txt"
+        (change)="onFileSelected($event)"
+      />
+      <label for="kbFileInput" class="kb-dropzone-label">
+        <i class="pi pi-cloud-upload kb-upload-icon"></i>
+        @if (selectedFile(); as file) {
+          <span class="kb-selected-name">{{ file.name }} ({{ formatFileSize(file.size) }})</span>
+        } @else {
+          <span>ظپط§غŒظ„ ط±ط§ ط§غŒظ†ط¬ط§ ط¨ع©ط´غŒط¯ ظˆ ط±ظ‡ط§ ع©ظ†غŒط¯ غŒط§ ط¨ط±ط§غŒ ط§ظ†طھط®ط§ط¨ ع©ظ„غŒع© ع©ظ†غŒط¯</span>
+          <small>ظپط±ظ…طھâ€Œظ‡ط§غŒ ظ…ط¬ط§ط²: PDF, DOCX, MD, TXT â€¢ ط­ط¯ط§ع©ط«ط± ط­ط¬ظ…: غ²غ° ظ…ع¯ط§ط¨ط§غŒطھ</small>
+        }
+      </label>
+    </div>
+
+    <div class="kb-upload-fields">
+      <div class="kb-field">
+        <label>ط¹ظ†ظˆط§ظ† ط³ظ†ط¯ (ط§ط®طھغŒط§ط±غŒ)</label>
+        <input
+          type="text"
+          [ngModel]="uploadTitle()"
+          (ngModelChange)="uploadTitle.set($event)"
+          placeholder="ظ…ط«ط§ظ„: ط±ط§ظ‡ظ†ظ…ط§غŒ ظ…ط¯ظ„ ط¯ط§ط¯ظ‡ ظپط±ظˆط´"
+        />
+      </div>
+
+      <div class="kb-field">
+        <label>ظ…ط­ط¯ظˆط¯ظ‡ ط¯ط³طھط±ط³غŒ (Scope)</label>
+        <select [ngModel]="uploadScopeType()" (ngModelChange)="uploadScopeType.set($event)">
+          <option value="GLOBAL">ط³ط±ط§ط³ط±غŒ (Global)</option>
+          <option value="DATABASE">ظ¾ط§غŒع¯ط§ظ‡ ط¯ط§ط¯ظ‡ (Database)</option>
+          <option value="SCHEMA">ط§ط³ع©غŒظ…ط§ (Schema)</option>
+          <option value="CATEGORY">ط¯ط³طھظ‡â€Œط¨ظ†ط¯غŒ (Category)</option>
+        </select>
+      </div>
+
+      @if (uploadScopeType() !== 'GLOBAL') {
+        <div class="kb-field">
+          <label>ط´ظ†ط§ط³ظ‡ ظ…ط­ط¯ظˆط¯ظ‡ (UUID)</label>
+          <input
+            type="text"
+            class="mono-font"
+            [ngModel]="uploadScopeId()"
+            (ngModelChange)="uploadScopeId.set($event)"
+            placeholder="00000000-0000-0000-0000-000000000000"
+          />
+        </div>
+      }
+
+      <div class="kb-field kb-field-action">
+        <button
+          type="button"
+          class="kb-btn-primary"
+          [disabled]="!selectedFile() || isUploading()"
+          (click)="upload()"
+        >
+          @if (isUploading()) {
+            <i class="pi pi-spin pi-spinner"></i>
+            <span>ط¯ط± ط­ط§ظ„ ط§ط±ط³ط§ظ„...</span>
+          } @else {
+            <i class="pi pi-upload"></i>
+            <span>ط¨ط§ط±ع¯ط°ط§ط±غŒ ظˆ ط§غŒظ†ط¯ع©ط³</span>
+          }
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Documents List -->
+  <section class="kb-table-card">
+    <div class="kb-table-toolbar">
+      <h2 class="kb-section-title">ظپظ‡ط±ط³طھ ط§ط³ظ†ط§ط¯ ({{ total() }})</h2>
+      <div class="kb-filters">
+        <select
+          [ngModel]="filterScopeType()"
+          (ngModelChange)="filterScopeType.set($event); page.set(1); loadDocuments()"
+        >
+          <option value="">ظ‡ظ…ظ‡ ظ…ط­ط¯ظˆط¯ظ‡â€Œظ‡ط§</option>
+          <option value="GLOBAL">ط³ط±ط§ط³ط±غŒ</option>
+          <option value="DATABASE">ظ¾ط§غŒع¯ط§ظ‡ ط¯ط§ط¯ظ‡</option>
+          <option value="SCHEMA">ط§ط³ع©غŒظ…ط§</option>
+          <option value="CATEGORY">ط¯ط³طھظ‡â€Œط¨ظ†ط¯غŒ</option>
+        </select>
+
+        <select
+          [ngModel]="filterStatus()"
+          (ngModelChange)="filterStatus.set($event); page.set(1); loadDocuments()"
+        >
+          <option value="">ظ‡ظ…ظ‡ ظˆط¶ط¹غŒطھâ€Œظ‡ط§</option>
+          <option value="PENDING">ط¯ط± طµظپ</option>
+          <option value="INDEXING">ط¯ط± ط­ط§ظ„ ط§غŒظ†ط¯ع©ط³</option>
+          <option value="READY">ط¢ظ…ط§ط¯ظ‡</option>
+          <option value="FAILED">ط®ط·ط§</option>
+        </select>
+      </div>
+    </div>
+
+    @if (isLoading() && documents().length === 0) {
+      <div class="kb-empty">ط¯ط± ط­ط§ظ„ ط¨ط§ط±ع¯ط°ط§ط±غŒ ط§ط³ظ†ط§ط¯...</div>
+    } @else if (documents().length === 0) {
+      <div class="kb-empty">ظ‡غŒع† ط³ظ†ط¯غŒ ط¨ط§ ظپغŒظ„طھط±ظ‡ط§غŒ ط§ظ†طھط®ط§ط¨â€Œط´ط¯ظ‡ غŒط§ظپطھ ظ†ط´ط¯.</div>
+    } @else {
+      <div class="kb-table-wrapper">
+        <table class="kb-table">
+          <thead>
+            <tr>
+              <th>ط¹ظ†ظˆط§ظ† / ظ†ط§ظ… ظپط§غŒظ„</th>
+              <th>ظ…ط­ط¯ظˆط¯ظ‡</th>
+              <th>ط­ط¬ظ…</th>
+              <th>ظˆط¶ط¹غŒطھ</th>
+              <th>طھط¹ط¯ط§ط¯ ظ‚ط·ط¹ط§طھ</th>
+              <th>ط¨ط§ط±ع¯ط°ط§ط±</th>
+              <th>ط¹ظ…ظ„غŒط§طھ</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (doc of documents(); track doc.id) {
+              <tr>
+                <td>
+                  <div class="kb-doc-title">{{ doc.title }}</div>
+                  <div class="kb-doc-filename mono-font">{{ doc.filename }}</div>
+                </td>
+                <td>
+                  <span class="kb-scope-badge">{{ scopeLabel(doc.scope_type) }}</span>
+                </td>
+                <td class="mono-font">{{ formatFileSize(doc.file_size_bytes) }}</td>
+                <td>
+                  <span
+                    class="kb-status-badge"
+                    [class.status-pending]="doc.status === 'PENDING'"
+                    [class.status-indexing]="doc.status === 'INDEXING'"
+                    [class.status-ready]="doc.status === 'READY'"
+                    [class.status-failed]="doc.status === 'FAILED'"
+                    [title]="doc.error_message || ''"
+                  >
+                    {{ statusLabel(doc.status) }}
+                  </span>
+                </td>
+                <td class="mono-font">{{ doc.chunk_count }}</td>
+                <td>{{ doc.uploaded_by_username || 'â€”' }}</td>
+                <td>
+                  <div class="kb-actions" *hasPermission="['EDIT_DESCRIPTION', 'MANAGE_CONNECTIONS']">
+                    <button
+                      type="button"
+                      class="kb-btn-icon"
+                      [disabled]="doc.status === 'PENDING' || doc.status === 'INDEXING'"
+                      (click)="reindex(doc)"
+                      title="ط¨ط§ط²ط§غŒظ†ط¯ع©ط³ ط³ظ†ط¯"
+                    >
+                      <i class="pi pi-refresh"></i>
+                    </button>
+                    <button
+                      type="button"
+                      class="kb-btn-icon kb-btn-danger"
+                      (click)="deleteDoc(doc)"
+                      title="ط­ط°ظپ ط³ظ†ط¯"
+                    >
+                      <i class="pi pi-trash"></i>
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <div class="kb-pagination">
+        <button
+          type="button"
+          class="kb-btn-page"
+          [disabled]="page() <= 1"
+          (click)="changePage(page() - 1)"
+        >
+          ظ‚ط¨ظ„غŒ
+        </button>
+        <span>طµظپط­ظ‡ {{ page() }} ط§ط² {{ totalPages() }}</span>
+        <button
+          type="button"
+          class="kb-btn-page"
+          [disabled]="page() >= totalPages()"
+          (click)="changePage(page() + 1)"
+        >
+          ط¨ط¹ط¯غŒ
+        </button>
+      </div>
+    }
+  </section>
+</div>
+
+=== FILE: D:\datacatalog\frontend\src\app\features\catalog\components\knowledge-base\knowledge-base.component.ts ===
+import {
+  ChangeDetectionStrategy,
+  Component,
+  OnDestroy,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
+import {
+  KnowledgeBaseService,
+  KnowledgeDocumentItem,
+  KnowledgeDocumentStatus,
+  KnowledgeScopeType,
+} from '../../services/knowledge-base.service';
+import { HasPermissionDirective } from '../../../../core/directives/has-permission.directive';
+
+@Component({
+  selector: 'app-knowledge-base',
+  standalone: true,
+  imports: [CommonModule, FormsModule, RouterLink, HasPermissionDirective],
+  templateUrl: './knowledge-base.component.html',
+  styleUrls: ['./knowledge-base.component.css'],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class KnowledgeBaseComponent implements OnInit, OnDestroy {
+  private readonly kbService = inject(KnowledgeBaseService);
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
+
+  readonly documents = signal<KnowledgeDocumentItem[]>([]);
+  readonly total = signal<number>(0);
+  readonly page = signal<number>(1);
+  readonly pageSize = signal<number>(20);
+  readonly isLoading = signal<boolean>(false);
+  readonly errorMessage = signal<string | null>(null);
+  readonly successMessage = signal<string | null>(null);
+
+  // Filters
+  readonly filterScopeType = signal<KnowledgeScopeType | ''>('');
+  readonly filterStatus = signal<KnowledgeDocumentStatus | ''>('');
+
+  // Upload form state
+  readonly selectedFile = signal<File | null>(null);
+  readonly isDragging = signal<boolean>(false);
+  readonly uploadScopeType = signal<KnowledgeScopeType>('GLOBAL');
+  readonly uploadScopeId = signal<string>('');
+  readonly uploadTitle = signal<string>('');
+  readonly isUploading = signal<boolean>(false);
+
+  readonly totalPages = computed<number>(() =>
+    Math.max(1, Math.ceil(this.total() / this.pageSize()))
+  );
+
+  ngOnInit(): void {
+    this.loadDocuments();
+  }
+
+  ngOnDestroy(): void {
+    this.stopPolling();
+  }
+
+  async loadDocuments(): Promise<void> {
+    this.isLoading.set(true);
+    this.errorMessage.set(null);
+    try {
+      const resp = await firstValueFrom(
+        this.kbService.listDocuments(this.page(), this.pageSize(), {
+          scope_type: this.filterScopeType(),
+          status: this.filterStatus(),
+        })
+      );
+      this.documents.set(resp.items);
+      this.total.set(resp.total);
+
+      const hasPending = resp.items.some(
+        (d) => d.status === 'PENDING' || d.status === 'INDEXING'
+      );
+      if (hasPending) {
+        this.startPolling();
+      } else {
+        this.stopPolling();
+      }
+    } catch (err: any) {
+      const detail = typeof err?.error?.detail === 'string' ? err.error.detail : '';
+      this.errorMessage.set(detail || 'ط®ط·ط§ ط¯ط± ط¯ط±غŒط§ظپطھ ظپظ‡ط±ط³طھ ط§ط³ظ†ط§ط¯ ط¯ط§ظ†ط´.');
+    } finally {
+      this.isLoading.set(false);
+    }
+  }
+
+  private startPolling(): void {
+    if (this.pollTimer) return;
+    this.pollTimer = setInterval(() => {
+      void this.loadDocuments();
+    }, 3000);
+  }
+
+  private stopPolling(): void {
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
+  }
+
+  onDragOver(event: DragEvent): void {
+    event.preventDefault();
+    this.isDragging.set(true);
+  }
+
+  onDragLeave(event: DragEvent): void {
+    event.preventDefault();
+    this.isDragging.set(false);
+  }
+
+  onDrop(event: DragEvent): void {
+    event.preventDefault();
+    this.isDragging.set(false);
+    const file = event.dataTransfer?.files?.[0] ?? null;
+    if (file) {
+      this.selectFile(file);
+    }
+  }
+
+  onFileSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0] ?? null;
+    if (file) {
+      this.selectFile(file);
+    }
+  }
+
+  private selectFile(file: File): void {
+    this.errorMessage.set(null);
+    const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+    if (!['pdf', 'docx', 'md', 'txt'].includes(ext)) {
+      this.errorMessage.set('ظپط±ظ…طھ ظپط§غŒظ„ ظ¾ط´طھغŒط¨ط§ظ†غŒ ظ†ظ…غŒâ€Œط´ظˆط¯. ظپظ‚ط· PDFطŒ WordطŒ Markdown ظˆ TXT ظ…ط¬ط§ط² ط§ط³طھ.');
+      return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      this.errorMessage.set('ط­ط¬ظ… ظپط§غŒظ„ ظ†ط¨ط§غŒط¯ ط¨غŒط´طھط± ط§ط² غ²غ° ظ…ع¯ط§ط¨ط§غŒطھ ط¨ط§ط´ط¯.');
+      return;
+    }
+    this.selectedFile.set(file);
+  }
+
+  async upload(): Promise<void> {
+    const file = this.selectedFile();
+    if (!file || this.isUploading()) return;
+
+    if (this.uploadScopeType() !== 'GLOBAL' && !this.uploadScopeId().trim()) {
+      this.errorMessage.set('ظ„ط·ظپط§ظ‹ ط´ظ†ط§ط³ظ‡ ظ…ط­ط¯ظˆط¯ظ‡ (UUID) ط±ط§ ظˆط§ط±ط¯ ع©ظ†غŒط¯.');
+      return;
+    }
+
+    this.isUploading.set(true);
+    this.errorMessage.set(null);
+    this.successMessage.set(null);
+    try {
+      await firstValueFrom(
+        this.kbService.uploadDocument(
+          file,
+          this.uploadScopeType(),
+          this.uploadScopeId(),
+          this.uploadTitle()
+        )
+      );
+      this.selectedFile.set(null);
+      this.uploadTitle.set('');
+      this.successMessage.set('ط³ظ†ط¯ ط¨ط§ ظ…ظˆظپظ‚غŒطھ ط¯ط± طµظپ ط§غŒظ†ط¯ع©ط³ ظ‚ط±ط§ط± ع¯ط±ظپطھ.');
+      this.page.set(1);
+      await this.loadDocuments();
+    } catch (err: any) {
+      const detail = typeof err?.error?.detail === 'string' ? err.error.detail : '';
+      this.errorMessage.set(detail || 'ط®ط·ط§ ط¯ط± ط¨ط§ط±ع¯ط°ط§ط±غŒ ط³ظ†ط¯.');
+    } finally {
+      this.isUploading.set(false);
+    }
+  }
+
+  async reindex(doc: KnowledgeDocumentItem): Promise<void> {
+    this.errorMessage.set(null);
+    this.successMessage.set(null);
+    try {
+      await firstValueFrom(this.kbService.reindexDocument(doc.id));
+      this.successMessage.set(`ط¨ط§ط²ط§غŒظ†ط¯ع©ط³ ط³ظ†ط¯ آ«${doc.title}آ» ط¢ط؛ط§ط² ط´ط¯.`);
+      await this.loadDocuments();
+    } catch (err: any) {
+      const detail = typeof err?.error?.detail === 'string' ? err.error.detail : '';
+      this.errorMessage.set(detail || 'ط®ط·ط§ ط¯ط± ط¯ط±ط®ظˆط§ط³طھ ط¨ط§ط²ط§غŒظ†ط¯ع©ط³.');
+    }
+  }
+
+  async deleteDoc(doc: KnowledgeDocumentItem): Promise<void> {
+    this.errorMessage.set(null);
+    this.successMessage.set(null);
+    try {
+      await firstValueFrom(this.kbService.deleteDocument(doc.id));
+      this.successMessage.set(`ط³ظ†ط¯ آ«${doc.title}آ» ط­ط°ظپ ط´ط¯.`);
+      await this.loadDocuments();
+    } catch (err: any) {
+      const detail = typeof err?.error?.detail === 'string' ? err.error.detail : '';
+      this.errorMessage.set(detail || 'ط®ط·ط§ ط¯ط± ط­ط°ظپ ط³ظ†ط¯.');
+    }
+  }
+
+  changePage(nextPage: number): void {
+    if (nextPage < 1 || nextPage > this.totalPages()) return;
+    this.page.set(nextPage);
+    void this.loadDocuments();
+  }
+
+  statusLabel(status: KnowledgeDocumentStatus): string {
+    switch (status) {
+      case 'PENDING':
+        return 'ط¯ط± طµظپ';
+      case 'INDEXING':
+        return 'ط¯ط± ط­ط§ظ„ ط§غŒظ†ط¯ع©ط³';
+      case 'READY':
+        return 'ط¢ظ…ط§ط¯ظ‡';
+      case 'FAILED':
+        return 'ط®ط·ط§';
+    }
+  }
+
+  scopeLabel(scopeType: KnowledgeScopeType): string {
+    switch (scopeType) {
+      case 'GLOBAL':
+        return 'ط³ط±ط§ط³ط±غŒ (Global)';
+      case 'DATABASE':
+        return 'ظ¾ط§غŒع¯ط§ظ‡ ط¯ط§ط¯ظ‡';
+      case 'SCHEMA':
+        return 'ط§ط³ع©غŒظ…ط§';
+      case 'CATEGORY':
+        return 'ط¯ط³طھظ‡â€Œط¨ظ†ط¯غŒ';
+    }
+  }
+
+  formatFileSize(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+}
+
 === FILE: D:\datacatalog\frontend\src\app\features\catalog\components\table-virtual-scroll\table-virtual-scroll.component.css ===
 .virtual-scroll-container {
   display: flex;
@@ -10092,13 +11505,13 @@ export class InlineDescEditorComponent {
 
 
 === FILE: D:\datacatalog\frontend\src\app\features\catalog\components\table-virtual-scroll\table-virtual-scroll.component.html ===
-<div class="virtual-scroll-container">
+<div class="virtual-scroll-container" dir="rtl">
   @if (items().length > 0) {
     <div class="table-header">
-      <div class="col-name">Table Name</div>
-      <div class="col-hierarchy">Database / Schema</div>
-      <div class="col-desc">Description</div>
-      <div class="col-status">Status</div>
+      <div class="col-name">ظ†ط§ظ… ط¬ط¯ظˆظ„</div>
+      <div class="col-hierarchy">ظ¾ط§غŒع¯ط§ظ‡ ط¯ط§ط¯ظ‡ / ط§ط³ع©غŒظ…ط§</div>
+      <div class="col-desc">طھظˆط¶غŒط­ط§طھ</div>
+      <div class="col-status">ظˆط¶ط¹غŒطھ</div>
     </div>
 
     <cdk-virtual-scroll-viewport
@@ -10120,8 +11533,8 @@ export class InlineDescEditorComponent {
         <div class="col-hierarchy">
           {{ table.database_name }} / {{ table.schema_name }}
         </div>
-        <div class="col-desc" [title]="table.effective_description || 'No description provided'">
-          {{ table.effective_description || 'No description provided' }}
+        <div class="col-desc" [title]="table.effective_description || 'طھظˆط¶غŒط­ط§طھغŒ ط«ط¨طھ ظ†ط´ط¯ظ‡ ط§ط³طھ'">
+          {{ table.effective_description || 'طھظˆط¶غŒط­ط§طھغŒ ط«ط¨طھ ظ†ط´ط¯ظ‡ ط§ط³طھ' }}
         </div>
         <div class="col-status">
           <span
@@ -10136,13 +11549,13 @@ export class InlineDescEditorComponent {
     </cdk-virtual-scroll-viewport>
   } @else if (!store.isLoading()) {
     <div class="empty-catalog-state">
-      <p>No catalog items found.</p>
+      <p>ظ…ظˆط±ط¯غŒ غŒط§ظپطھ ظ†ط´ط¯.</p>
     </div>
   }
 
   @if (store.isLoading()) {
     <div class="loading-catalog-indicator">
-      <span>Loading catalog items...</span>
+      <span>ط¯ط± ط­ط§ظ„ ط¨ط§ط±ع¯ط°ط§ط±غŒ ط§ظ‚ظ„ط§ظ… ع©ط§طھط§ظ„ظˆع¯...</span>
     </div>
   }
 </div>
@@ -10398,6 +11811,7 @@ export interface ColumnItem {
   approved_description?: string | null;
   effective_description?: string | null;
   ai_suggested_description?: string | null;
+  ai_suggested_descriptions?: string[] | null;
   description_source?: string | null;
   curated_by_id?: string | null;
   curated_by_username?: string | null;
@@ -10422,6 +11836,7 @@ export interface TableDetail {
   approved_description?: string | null;
   effective_description?: string | null;
   ai_suggested_description?: string | null;
+  ai_suggested_descriptions?: string[] | null;
   description_source?: string | null;
   curated_by_id?: string | null;
   curated_by_username?: string | null;
@@ -10465,6 +11880,8 @@ export interface PhysicalDatabaseNode {
   owner?: string | null;
   collation?: string | null;
   is_active?: boolean;
+  has_children?: boolean;
+  child_count?: number;
   schemas: PhysicalSchemaNode[];
 }
 
@@ -10508,6 +11925,8 @@ export interface CategoryTreeNode {
   assigned_tables_count?: number;
   assigned_databases_count?: number;
   children_count?: number;
+  has_children?: boolean;
+  child_count?: number;
   tables: {
     id: string;
     name: string;
@@ -10523,6 +11942,37 @@ export interface CategoryTreeNode {
     database_name?: string;
   }[];
   children: CategoryTreeNode[];
+}
+
+export interface TreeNodeItem {
+  id: string;
+  node_type: string;
+  name: string;
+  parent_id?: string | null;
+  has_children: boolean;
+  child_count: number;
+  metadata: Record<string, any>;
+}
+
+export interface PaginatedTreeResponse {
+  items: TreeNodeItem[];
+  next_cursor: string | null;
+  has_more: boolean;
+}
+
+export interface AiJobAcceptedResponse {
+  job_id: string;
+  table_id: string;
+  status: string;
+  status_url: string;
+}
+
+export interface AiJobStatusResponse {
+  job_id: string;
+  status: string;
+  progress_current: number;
+  progress_total: number;
+  error_message?: string | null;
 }
 
 export interface ChangeLogItem {
@@ -10565,13 +12015,25 @@ export interface AiIndexResponse {
   total: number;
 }
 
-export interface AiAskSource {
+export interface TableAiSource {
+  source_type?: 'TABLE';
   table_id: string;
   database_name: string;
   schema_name: string;
   table_name: string;
   relevance_score: number;
 }
+
+export interface DocumentAiSource {
+  source_type: 'DOCUMENT';
+  document_id: string;
+  document_title: string;
+  filename: string;
+  page_number?: number | null;
+  relevance_score: number;
+}
+
+export type AiAskSource = TableAiSource | DocumentAiSource;
 
 export interface AiAskResponse {
   answer: string;
@@ -10616,22 +12078,119 @@ export class AiCopilotService {
   }
 }
 
+=== FILE: D:\datacatalog\frontend\src\app\features\catalog\services\knowledge-base.service.ts ===
+import { Injectable, inject } from '@angular/core';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { Observable } from 'rxjs';
+
+export type KnowledgeScopeType = 'GLOBAL' | 'DATABASE' | 'SCHEMA' | 'CATEGORY';
+export type KnowledgeDocumentStatus = 'PENDING' | 'INDEXING' | 'READY' | 'FAILED';
+
+export interface KnowledgeDocumentItem {
+  id: string;
+  title: string;
+  filename: string;
+  mime_type: string;
+  file_size_bytes: number;
+  sha256_hash: string;
+  scope_type: KnowledgeScopeType;
+  scope_id: string | null;
+  status: KnowledgeDocumentStatus;
+  chunk_count: number;
+  error_message: string | null;
+  uploaded_by_id: string | null;
+  uploaded_by_username: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KnowledgeDocumentListResponse {
+  items: KnowledgeDocumentItem[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+@Injectable({
+  providedIn: 'root',
+})
+export class KnowledgeBaseService {
+  private readonly http = inject(HttpClient);
+  private readonly baseUrl = '/api/v1/ai/documents';
+
+  listDocuments(
+    page = 1,
+    pageSize = 20,
+    filters?: {
+      scope_type?: KnowledgeScopeType | '';
+      scope_id?: string;
+      status?: KnowledgeDocumentStatus | '';
+    }
+  ): Observable<KnowledgeDocumentListResponse> {
+    let params = new HttpParams()
+      .set('page', String(page))
+      .set('page_size', String(pageSize));
+
+    if (filters?.scope_type) {
+      params = params.set('scope_type', filters.scope_type);
+    }
+    if (filters?.scope_id?.trim()) {
+      params = params.set('scope_id', filters.scope_id.trim());
+    }
+    if (filters?.status) {
+      params = params.set('status', filters.status);
+    }
+
+    return this.http.get<KnowledgeDocumentListResponse>(this.baseUrl, { params });
+  }
+
+  uploadDocument(
+    file: File,
+    scopeType: KnowledgeScopeType,
+    scopeId?: string,
+    title?: string
+  ): Observable<KnowledgeDocumentItem> {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('scope_type', scopeType);
+    if (scopeType !== 'GLOBAL' && scopeId?.trim()) {
+      formData.append('scope_id', scopeId.trim());
+    }
+    if (title?.trim()) {
+      formData.append('title', title.trim());
+    }
+    return this.http.post<KnowledgeDocumentItem>(this.baseUrl, formData);
+  }
+
+  reindexDocument(documentId: string): Observable<KnowledgeDocumentItem> {
+    return this.http.post<KnowledgeDocumentItem>(`${this.baseUrl}/${documentId}/reindex`, {});
+  }
+
+  deleteDocument(documentId: string): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}/${documentId}`);
+  }
+}
+
 === FILE: D:\datacatalog\frontend\src\app\features\catalog\stores\catalog.store.ts ===
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import {
+  AiJobAcceptedResponse,
+  AiJobStatusResponse,
   BulkTagRequest,
   CatalogObjectsResponse,
   CategoryTreeNode,
   ChangeLogItem,
   ColumnItem,
   KeysetPageInfo,
+  PaginatedTreeResponse,
   PhysicalDatabaseNode,
   SearchHit,
   SearchResponse,
   TableDetail,
   TableItem,
+  TreeNodeItem,
 } from '../models/catalog.models';
 
 export interface CatalogFilterOptions {
@@ -10660,6 +12219,10 @@ export class CatalogStore {
   private readonly _activeFilter = signal<string>('');
   private readonly _activeFilterOptions = signal<CatalogFilterOptions>({});
   private readonly _error = signal<string | null>(null);
+  private readonly _physicalTreeNextCursor = signal<string | null>(null);
+  private readonly _physicalTreeHasMore = signal<boolean>(false);
+  private readonly _categoryTreeNextCursor = signal<string | null>(null);
+  private readonly _categoryTreeHasMore = signal<boolean>(false);
 
   // Public readonly selectors
   readonly tables = this._tables.asReadonly();
@@ -10669,6 +12232,10 @@ export class CatalogStore {
   readonly activeFilter = this._activeFilter.asReadonly();
   readonly activeFilterOptions = this._activeFilterOptions.asReadonly();
   readonly error = this._error.asReadonly();
+  readonly physicalTreeNextCursor = this._physicalTreeNextCursor.asReadonly();
+  readonly physicalTreeHasMore = this._physicalTreeHasMore.asReadonly();
+  readonly categoryTreeNextCursor = this._categoryTreeNextCursor.asReadonly();
+  readonly categoryTreeHasMore = this._categoryTreeHasMore.asReadonly();
 
   // Computed signals
   readonly hasMore = computed<boolean>(() => this._pageInfo()?.has_next_page ?? false);
@@ -10799,12 +12366,37 @@ export class CatalogStore {
   }
 
   /**
-   * Generates AI-suggested descriptions for a table and its columns via local Ollama.
+   * Generates AI-suggested descriptions for a table and its columns via async 202 job + polling.
    */
-  async generateAiDescriptions(tableId: string): Promise<TableDetail> {
-    return firstValueFrom(
-      this.http.post<TableDetail>(`/api/v1/tables/${tableId}/generate-ai-descriptions`, {})
+  async generateAiDescriptions(
+    tableId: string,
+    pollIntervalMs = 1500,
+    useKnowledgeDocs = true
+  ): Promise<TableDetail> {
+    const accepted = await firstValueFrom(
+      this.http.post<AiJobAcceptedResponse>(`/api/v1/tables/${tableId}/generate-ai-descriptions`, {
+        use_knowledge_docs: useKnowledgeDocs,
+      })
     );
+
+    const statusUrl = accepted.status_url || `/api/v1/ai/jobs/${accepted.job_id}/status`;
+    const maxAttempts = 120;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const jobStatus = await firstValueFrom(this.http.get<AiJobStatusResponse>(statusUrl));
+      if (jobStatus.status === 'COMPLETED') {
+        return this.getTableDetails(tableId);
+      }
+      if (jobStatus.status === 'FAILED') {
+        throw new Error(jobStatus.error_message || 'طھظˆظ„غŒط¯ طھظˆط¶غŒط­ط§طھ ظ‡ظˆط´ظ…ظ†ط¯ ط¨ط§ ط®ط·ط§ ظ…ظˆط§ط¬ظ‡ ط´ط¯.');
+      }
+      if (pollIntervalMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    }
+
+    throw new Error('ط²ظ…ط§ظ† ط§ظ†طھط¸ط§ط± ط¨ط±ط§غŒ طھع©ظ…غŒظ„ طھظˆظ„غŒط¯ طھظˆط¶غŒط­ط§طھ ظ‡ظˆط´ظ…ظ†ط¯ ط¨ظ‡ ظ¾ط§غŒط§ظ† ط±ط³غŒط¯.');
   }
 
   /**
@@ -10824,11 +12416,14 @@ export class CatalogStore {
   }
 
   /**
-   * Approves AI-suggested description for a column.
+   * Approves AI-suggested description for a column (optionally specifying which suggestion was chosen).
    */
-  async approveAiColumnDescription(columnId: string): Promise<ColumnItem> {
+  async approveAiColumnDescription(columnId: string, selectedDescription?: string): Promise<ColumnItem> {
+    const body = selectedDescription?.trim()
+      ? { selected_description: selectedDescription.trim() }
+      : {};
     return firstValueFrom(
-      this.http.post<ColumnItem>(`/api/v1/columns/${columnId}/approve-ai-description`, {})
+      this.http.post<ColumnItem>(`/api/v1/columns/${columnId}/approve-ai-description`, body)
     );
   }
 
@@ -10862,7 +12457,7 @@ export class CatalogStore {
   }
 
   /**
-   * Fetches physical database tree with optional advanced search and filtering.
+   * Fetches physical database tree (top-level connections) with optional advanced search and filtering.
    */
   async getPhysicalTree(filters?: {
     search?: string;
@@ -10870,6 +12465,8 @@ export class CatalogStore {
     host?: string;
     owner?: string;
     is_active?: boolean;
+    cursor?: string;
+    limit?: number;
   }): Promise<PhysicalDatabaseNode[]> {
     let params = new HttpParams();
     if (filters?.search) params = params.set('search', filters.search);
@@ -10877,7 +12474,45 @@ export class CatalogStore {
     if (filters?.host) params = params.set('host', filters.host);
     if (filters?.owner) params = params.set('owner', filters.owner);
     if (filters?.is_active !== undefined) params = params.set('is_active', String(filters.is_active));
-    return firstValueFrom(this.http.get<PhysicalDatabaseNode[]>('/api/v1/tables/tree/physical', { params }));
+    if (filters?.cursor) params = params.set('cursor', filters.cursor);
+    if (filters?.limit !== undefined) params = params.set('limit', String(filters.limit));
+
+    const res = await firstValueFrom(
+      this.http.get<PaginatedTreeResponse>('/api/v1/tables/tree/physical', { params })
+    );
+    this._physicalTreeNextCursor.set(res.next_cursor ?? null);
+    this._physicalTreeHasMore.set(Boolean(res.has_more));
+    return (res.items || []).map((item: TreeNodeItem) => ({
+      id: item.id,
+      name: item.name,
+      database_name: item.metadata?.['database_name'] ?? item.name,
+      engine_type: item.metadata?.['engine_type'] ?? '',
+      host: item.metadata?.['host'] ?? null,
+      port: item.metadata?.['port'] ?? null,
+      owner: item.metadata?.['owner'] ?? null,
+      collation: item.metadata?.['collation'] ?? null,
+      is_active: item.metadata?.['is_active'] ?? true,
+      has_children: item.has_children,
+      child_count: item.child_count,
+      schemas: [],
+    }));
+  }
+
+  /**
+   * Lazy-loads child nodes (schemas or tables) for a physical tree node.
+   */
+  async getPhysicalTreeChildren(
+    parentId: string,
+    nodeType: 'schema' | 'table',
+    cursor?: string,
+    limit?: number
+  ): Promise<PaginatedTreeResponse> {
+    let params = new HttpParams()
+      .set('parent_id', parentId)
+      .set('node_type', nodeType);
+    if (cursor) params = params.set('cursor', cursor);
+    if (limit !== undefined) params = params.set('limit', String(limit));
+    return firstValueFrom(this.http.get<PaginatedTreeResponse>('/api/v1/tables/tree/physical', { params }));
   }
 
   /**
@@ -10898,10 +12533,48 @@ export class CatalogStore {
   }
 
   /**
-   * Fetches category business hierarchy tree.
+   * Fetches category business hierarchy tree (root level).
    */
-  async getCategoryTree(): Promise<CategoryTreeNode[]> {
-    return firstValueFrom(this.http.get<CategoryTreeNode[]>('/api/v1/categories/tree'));
+  async getCategoryTree(cursor?: string, limit?: number): Promise<CategoryTreeNode[]> {
+    let params = new HttpParams();
+    if (cursor) params = params.set('cursor', cursor);
+    if (limit !== undefined) params = params.set('limit', String(limit));
+    const res = await firstValueFrom(
+      this.http.get<PaginatedTreeResponse>('/api/v1/categories/tree', { params })
+    );
+    this._categoryTreeNextCursor.set(res.next_cursor ?? null);
+    this._categoryTreeHasMore.set(Boolean(res.has_more));
+    return (res.items || []).map((item: TreeNodeItem) => ({
+      id: item.id,
+      name: item.name,
+      description: item.metadata?.['description'] ?? null,
+      parent_id: item.parent_id ?? null,
+      status: item.metadata?.['status'] ?? 'ACTIVE',
+      assigned_tables_count: item.metadata?.['assigned_tables_count'] ?? 0,
+      children_count: item.metadata?.['subcategories_count'] ?? item.child_count,
+      has_children: item.has_children,
+      child_count: item.child_count,
+      tables: [],
+      databases: [],
+      children: [],
+    }));
+  }
+
+  /**
+   * Lazy-loads child categories or assigned items for a category node.
+   */
+  async getCategoryTreeChildren(
+    parentId: string,
+    nodeType: 'category' | 'items' = 'category',
+    cursor?: string,
+    limit?: number
+  ): Promise<PaginatedTreeResponse> {
+    let params = new HttpParams()
+      .set('parent_id', parentId)
+      .set('node_type', nodeType);
+    if (cursor) params = params.set('cursor', cursor);
+    if (limit !== undefined) params = params.set('limit', String(limit));
+    return firstValueFrom(this.http.get<PaginatedTreeResponse>('/api/v1/categories/tree', { params }));
   }
 
   async loadCategoryTree(): Promise<CategoryTreeNode[]> {
@@ -11427,68 +13100,6 @@ export class CatalogStore {
   gap: 8px;
 }
 
-/* Policy Selector Strip */
-.policy-selector-strip {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 14px;
-  background-color: var(--slate-50);
-  border: 1px solid var(--slate-200);
-  border-radius: var(--radius-md);
-  margin-top: 10px;
-}
-
-.policy-label-group {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.82rem;
-  font-weight: 700;
-  color: var(--slate-700);
-  white-space: nowrap;
-}
-
-.policy-icon {
-  font-size: 1rem;
-}
-
-.policy-radio-group {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.policy-radio-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  font-size: 0.82rem;
-  font-weight: 500;
-  color: var(--slate-700);
-  user-select: none;
-  transition: color 0.15s ease;
-}
-
-.policy-radio-label:hover {
-  color: var(--primary-600);
-}
-
-.policy-radio-label input[type="radio"] {
-  cursor: pointer;
-  accent-color: #2563eb;
-  width: 15px;
-  height: 15px;
-  margin: 0;
-}
-
-.policy-radio-label.selected {
-  font-weight: 600;
-  color: var(--primary-700);
-}
-
 /* Scope Summary Section: Breadcrumb & 4-Card KPI Strip */
 .scope-summary-section {
   display: flex;
@@ -11938,8 +13549,62 @@ export class CatalogStore {
 }
 
 /* Columns Grid */
+.columns-ai-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  background-color: var(--slate-50);
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-md);
+  direction: rtl;
+}
+
+.columns-ai-toolbar-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: right;
+}
+
+.columns-ai-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--slate-800);
+}
+
+.columns-ai-subtitle {
+  font-size: 0.74rem;
+  color: var(--slate-500);
+}
+
+.columns-ai-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  background-color: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  color: #b91c1c;
+  font-size: 0.78rem;
+  direction: rtl;
+}
+
 .columns-grid-wrapper {
+  width: 100%;
   overflow-x: auto;
+  overflow-y: visible;
+  direction: rtl;
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-md);
 }
 
 .data-table {
@@ -11948,17 +13613,214 @@ export class CatalogStore {
   font-size: 0.82rem;
 }
 
+.columns-data-table {
+  width: max-content;
+  min-width: 100%;
+  table-layout: auto;
+}
+
 .data-table th, .data-table td {
   padding: 10px 12px;
   border-bottom: 1px solid var(--slate-200);
   text-align: center;
-  vertical-align: middle;
+  vertical-align: top;
+  white-space: nowrap;
 }
 
 .data-table th {
   background-color: var(--slate-100);
   font-weight: 700;
   color: var(--slate-700);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.col-name-cell {
+  text-align: right !important;
+  min-width: 150px;
+}
+
+.col-source-desc-header,
+.col-source-desc-cell {
+  min-width: 210px;
+  max-width: 280px;
+  text-align: right !important;
+  white-space: normal !important;
+  word-break: break-word;
+}
+
+.col-ai-suggestions-header,
+.col-ai-suggestions-cell {
+  min-width: 290px;
+  max-width: 360px;
+  text-align: right !important;
+  white-space: normal !important;
+  word-break: break-word;
+}
+
+.col-manual-desc-header,
+.col-manual-desc-cell {
+  min-width: 270px;
+  max-width: 340px;
+  text-align: right !important;
+  white-space: normal !important;
+  word-break: break-word;
+}
+
+.source-desc-standalone {
+  font-size: 0.78rem;
+  line-height: 1.55;
+  color: var(--slate-700);
+  background-color: var(--slate-50);
+  border: 1px solid var(--slate-200);
+  border-radius: 6px;
+  padding: 6px 9px;
+}
+
+.source-desc-empty {
+  font-size: 0.74rem;
+  color: var(--slate-400);
+}
+
+.ai-suggestions-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ai-suggestions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ai-suggestion-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  background-color: #faf5ff;
+  border: 1px solid #e9d5ff;
+  border-radius: 6px;
+  color: #581c87;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  text-align: right;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ai-suggestion-option:hover:not(:disabled) {
+  background-color: #f3e8ff;
+  border-color: #c084fc;
+}
+
+.ai-suggestion-option.selected {
+  background-color: #ede9fe;
+  border-color: #7c3aed;
+  box-shadow: 0 0 0 1px rgba(124, 58, 237, 0.25);
+  font-weight: 600;
+}
+
+.ai-suggestion-option:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.ai-option-index {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background-color: #ddd6fe;
+  color: #5b21b6;
+  font-size: 0.68rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+}
+
+.ai-suggestion-option.selected .ai-option-index {
+  background-color: #7c3aed;
+  color: #fff;
+}
+
+.ai-option-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.ai-option-check {
+  flex-shrink: 0;
+  color: #6d28d9;
+  font-size: 0.85rem;
+  margin-top: 2px;
+}
+
+.ai-empty-hint {
+  font-size: 0.74rem;
+  color: var(--slate-400);
+}
+
+.manual-desc-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.manual-desc-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.desc-source-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.badge-ai-source {
+  background-color: #f3e8ff;
+  color: #6b21a8;
+  border: 1px solid #d8b4fe;
+}
+
+.badge-manual-source {
+  background-color: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.badge-empty-source {
+  background-color: var(--slate-100);
+  color: var(--slate-500);
+  border: 1px solid var(--slate-200);
+}
+
+.col-save-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.col-save-status.saving {
+  color: #6d28d9;
+}
+
+.col-save-status.saved {
+  color: #15803d;
 }
 
 .select-sm {
@@ -11987,14 +13849,8 @@ export class CatalogStore {
   font-size: 0.75rem;
 }
 
-.data-table th:last-child,
-.data-table td:last-child {
-  min-width: 320px;
-  text-align: right;
-}
-
 .dual-desc-container {
-  min-width: 320px;
+  min-width: 280px;
   text-align: right;
   display: flex;
   flex-direction: column;
@@ -13044,45 +14900,6 @@ export class CatalogStore {
         </div>
       </div>
 
-      <!-- Persistent Description Policy Selector -->
-      <div class="policy-selector-strip">
-        <div class="policy-label-group">
-          <span class="policy-icon"><i class="pi pi-file"></i></span>
-          <span class="policy-label">ط³غŒط§ط³طھ ظ†ظ…ط§غŒط´ طھظˆط¶غŒط­ط§طھ:</span>
-        </div>
-        <div class="policy-radio-group" role="radiogroup" aria-label="ط³غŒط§ط³طھ ظ†ظ…ط§غŒط´ طھظˆط¶غŒط­ط§طھ">
-          <label class="policy-radio-label" [class.selected]="descPolicy() === 'APPROVED_FIRST'">
-            <input
-              type="radio"
-              name="descPolicy"
-              value="APPROVED_FIRST"
-              [checked]="descPolicy() === 'APPROVED_FIRST'"
-              (change)="setDescPolicy('APPROVED_FIRST')"
-            />
-            <span>ط§ظˆظ„ظˆغŒطھ ط¨ط§ طھظˆط¶غŒط­ط§طھ ظ…طµظˆط¨</span>
-          </label>
-          <label class="policy-radio-label" [class.selected]="descPolicy() === 'SOURCE_FIRST'">
-            <input
-              type="radio"
-              name="descPolicy"
-              value="SOURCE_FIRST"
-              [checked]="descPolicy() === 'SOURCE_FIRST'"
-              (change)="setDescPolicy('SOURCE_FIRST')"
-            />
-            <span>ط§ظˆظ„ظˆغŒطھ ط¨ط§ طھظˆط¶غŒط­ط§طھ ظ…ط¨ط¯ط£</span>
-          </label>
-          <label class="policy-radio-label" [class.selected]="descPolicy() === 'BOTH'">
-            <input
-              type="radio"
-              name="descPolicy"
-              value="BOTH"
-              [checked]="descPolicy() === 'BOTH'"
-              (change)="setDescPolicy('BOTH')"
-            />
-            <span>ظ†ظ…ط§غŒط´ طھط±ع©غŒط¨غŒ (ظ‡ط± ط¯ظˆ)</span>
-          </label>
-        </div>
-      </div>
     </header>
 
     <!-- Interactive Scope Breadcrumb & 4-Card KPI Strip -->
@@ -13690,8 +15507,51 @@ export class CatalogStore {
 
         <!-- TAB 1: COLUMNS -->
         @if (activeInspectorTab() === 'columns') {
-          <div class="columns-grid-wrapper">
-            <table class="data-table">
+          <div class="columns-ai-toolbar">
+            <div class="columns-ai-toolbar-info">
+              <span class="columns-ai-title">
+                <i class="pi pi-list"></i>
+                ط³طھظˆظ†â€Œظ‡ط§غŒ ط¬ط¯ظˆظ„ ({{ selectedTable()!.columns.length }})
+              </span>
+              <span class="columns-ai-subtitle">
+                طھظˆط¶غŒط­ط§طھ ظ…ط¨ط¯ط£ ط¨ظ‡ طµظˆط±طھ ظ…ط³طھظ‚ظ„ ظ†ظ…ط§غŒط´ ط¯ط§ط¯ظ‡ ظ…غŒâ€Œط´ظˆط¯ط› ظ…غŒâ€Œطھظˆط§ظ†غŒط¯ ط§ط² ظ¾غŒط´ظ†ظ‡ط§ط¯ظ‡ط§غŒ ظ‡ظˆط´ ظ…طµظ†ظˆط¹غŒ ط§ظ†طھط®ط§ط¨ ع©ظ†غŒط¯ غŒط§ ط¨ظ‡ طµظˆط±طھ ط¯ط³طھغŒ ظˆط§ط±ط¯ ظ†ظ…ط§غŒغŒط¯.
+              </span>
+            </div>
+            <div class="columns-ai-toolbar-actions" *hasPermission="'EDIT_DESCRIPTION'">
+              <label class="ai-kb-toggle" style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; margin-left: 10px; cursor: pointer;">
+                <input
+                  type="checkbox"
+                  [checked]="useKnowledgeDocs()"
+                  (change)="useKnowledgeDocs.set($any($event.target).checked)"
+                />
+                <span>ط§ط³طھظپط§ط¯ظ‡ ط§ط² ط§ط³ظ†ط§ط¯ ظ¾ط±ظˆعکظ‡ ط¯ط± طھظˆظ„غŒط¯ طھظˆط¶غŒط­ط§طھ ظ‡ظˆط´ظ…ظ†ط¯</span>
+              </label>
+              <button
+                type="button"
+                class="btn btn-sm btn-primary ai-generate-btn"
+                [disabled]="isGeneratingAi()"
+                (click)="generateAiDescriptions(selectedTable()!.id)"
+              >
+                @if (isGeneratingAi()) {
+                  <i class="pi pi-spin pi-spinner"></i>
+                  <span>ط¯ط± ط­ط§ظ„ طھظˆظ„غŒط¯ ظ¾غŒط´ظ†ظ‡ط§ط¯ ط¨ط±ط§غŒ ط³طھظˆظ†â€Œظ‡ط§...</span>
+                } @else {
+                  <i class="pi pi-sparkles"></i>
+                  <span>طھظˆظ„غŒط¯ ظ¾غŒط´ظ†ظ‡ط§ط¯ ظ‡ظˆط´ ظ…طµظ†ظˆط¹غŒ ط¨ط±ط§غŒ ط³طھظˆظ†â€Œظ‡ط§غŒ ط§غŒظ† ط¬ط¯ظˆظ„</span>
+                }
+              </button>
+            </div>
+          </div>
+
+          @if (aiGenerationError(); as aiErr) {
+            <div class="columns-ai-error">
+              <i class="pi pi-exclamation-triangle"></i>
+              <span>{{ aiErr }}</span>
+            </div>
+          }
+
+          <div class="columns-grid-wrapper" dir="rtl">
+            <table class="data-table columns-data-table" dir="rtl">
               <thead>
                 <tr>
                   <th>ط±ط¯غŒظپ</th>
@@ -13701,14 +15561,19 @@ export class CatalogStore {
                   <th>ظˆغŒعکع¯غŒ ع©ظ„غŒط¯</th>
                   <th>ط§ط¬ط¨ط§ط±غŒ</th>
                   <th>ط³ط·ط­ ظ…ط­ط±ظ…ط§ظ†ع¯غŒ</th>
-                  <th>طھظˆط¶غŒط­ط§طھ ظ…ط¨ط¯ط§ ظˆ طھط§غŒغŒط¯ ط´ط¯ظ‡</th>
+                  <th class="col-source-desc-header">طھظˆط¶غŒط­ط§طھ ظ…ط¨ط¯ط§</th>
+                  <th class="col-ai-suggestions-header">
+                    <i class="pi pi-sparkles"></i>
+                    ظ¾غŒط´ظ†ظ‡ط§ط¯ظ‡ط§غŒ ط¯ط³طھغŒط§ط± ظ‡ظˆط´ ظ…طµظ†ظˆط¹غŒ
+                  </th>
+                  <th class="col-manual-desc-header">طھظˆط¶غŒط­ط§طھ ظ†ظ‡ط§غŒغŒ / ظˆط±ظˆط¯ ط¯ط³طھغŒ</th>
                 </tr>
               </thead>
               <tbody>
-                @for (col of selectedTable()!.columns; track col.id) {
+                @for (col of sortedTableColumns(); track col.id; let idx = $index) {
                   <tr>
-                    <td class="text-muted">{{ col.ordinal_position }}</td>
-                    <td class="mono-font fw-bold">
+                    <td class="text-muted">{{ idx + 1 }}</td>
+                    <td class="mono-font fw-bold col-name-cell">
                       {{ col.name }}
                       @if (col.is_primary_key) {
                         <span class="badge badge-danger">PK</span>
@@ -13759,34 +15624,70 @@ export class CatalogStore {
                         <option value="PII">PII</option>
                       </select>
                     </td>
-                    <td>
-                      <div class="dual-desc-container">
-                        @if (col.source_description) {
-                          <div class="source-desc-hint">
-                            <span class="label-muted">ظ…ط¨ط¯ط§ (ط§ظˆظ„ظˆغŒطھ ط§ظˆظ„):</span> {{ col.source_description }}
+                    <td class="col-source-desc-cell">
+                      @if (col.source_description) {
+                        <div class="source-desc-standalone">{{ col.source_description }}</div>
+                      } @else {
+                        <span class="source-desc-empty">ط¨ط¯ظˆظ† طھظˆط¶غŒط­ط§طھ ظ…ط¨ط¯ط£</span>
+                      }
+                    </td>
+                    <td class="col-ai-suggestions-cell">
+                      <div class="ai-suggestions-box">
+                        @if (getColumnAiSuggestions(col).length > 0) {
+                          <div class="ai-suggestions-list">
+                            @for (suggestion of getColumnAiSuggestions(col); track $index) {
+                              <button
+                                type="button"
+                                class="ai-suggestion-option"
+                                [class.selected]="isColumnSuggestionSelected(col, suggestion)"
+                                [disabled]="isSavingColumn(col.id)"
+                                (click)="approveAiColumnDescription(col, suggestion)"
+                                title="ع©ظ„غŒع© ط¨ط±ط§غŒ ط§ظ†طھط®ط§ط¨ ظˆ ط«ط¨طھ ط§غŒظ† ظ¾غŒط´ظ†ظ‡ط§ط¯ ظ‡ظˆط´ ظ…طµظ†ظˆط¹غŒ"
+                              >
+                                <span class="ai-option-index">{{ $index + 1 }}</span>
+                                <span class="ai-option-text">{{ suggestion }}</span>
+                                @if (isColumnSuggestionSelected(col, suggestion)) {
+                                  <i class="pi pi-check-circle ai-option-check"></i>
+                                }
+                              </button>
+                            }
                           </div>
                         } @else {
-                          <div class="source-desc-hint empty">
-                            <span class="label-muted">ظ…ط¨ط¯ط§:</span> <span class="fallback-text">(ط®ط§ظ„غŒ - ط¬ط§غŒع¯ط²غŒظ† ط¨ط§ طھظˆط¶غŒط­ط§طھ ظ…طµظˆط¨)</span>
+                          <span class="ai-empty-hint">ظ¾غŒط´ظ†ظ‡ط§ط¯غŒ ط¨ط±ط§غŒ ط§غŒظ† ط³طھظˆظ† طھظˆظ„غŒط¯ ظ†ط´ط¯ظ‡ ط§ط³طھ</span>
+                        }
+
+                        @if (isSavingColumn(col.id)) {
+                          <div class="col-save-status saving">
+                            <i class="pi pi-spin pi-spinner"></i>
+                            <span>ط¯ط± ط­ط§ظ„ ط°ط®غŒط±ظ‡...</span>
                           </div>
                         }
-                        @if (col.ai_suggested_description) {
-                          <div class="ai-col-suggestion">
-                            <span class="ai-icon"><i class="pi pi-sparkles"></i></span>
-                            <span class="ai-text">ظ¾غŒط´ظ†ظ‡ط§ط¯ ظ‡ظˆط´ ظ…طµظ†ظˆط¹غŒ: {{ col.ai_suggested_description }}</span>
-                            <button
-                              type="button"
-                              class="btn-ai-approve"
-                              title="طھط§غŒغŒط¯ ظ¾غŒط´ظ†ظ‡ط§ط¯ ظ‡ظˆط´ ظ…طµظ†ظˆط¹غŒ"
-                              (click)="approveAiColumnDescription(col)"
-                            >
-                              <i class="pi pi-check"></i> طھط§غŒغŒط¯ ظ‡ظˆط´ ظ…طµظ†ظˆط¹غŒ
-                            </button>
-                          </div>
-                        }
+                      </div>
+                    </td>
+                    <td class="col-manual-desc-cell">
+                      <div class="manual-desc-wrapper">
+                        <div class="manual-desc-meta">
+                          @if (col.approved_description) {
+                            @if (col.description_source === 'AI_APPROVED') {
+                              <span class="desc-source-badge badge-ai-source">ط§ظ†طھط®ط§ط¨ ط§ط² ظ¾غŒط´ظ†ظ‡ط§ط¯ AI</span>
+                            } @else {
+                              <span class="desc-source-badge badge-manual-source">ظˆط±ظˆط¯ ط¯ط³طھغŒ</span>
+                            }
+                          } @else {
+                            <span class="desc-source-badge badge-empty-source">ظˆط±ظˆط¯ ط¯ط³طھغŒ</span>
+                          }
+                          @if (isColumnSavedRecently(col.id)) {
+                            <span class="col-save-status saved">
+                              <i class="pi pi-check"></i>
+                              ط°ط®غŒط±ظ‡ ط´ط¯
+                            </span>
+                          }
+                        </div>
                         <app-inline-desc-editor
                           [description]="col.approved_description"
-                          placeholder="طھظˆط¶غŒط­ط§طھ طھط§غŒغŒط¯ ط´ط¯ظ‡ ظپغŒظ„ط¯..."
+                          [isLoading]="isSavingColumn(col.id)"
+                          [errorMessage]="getColumnSaveError(col.id)"
+                          placeholder="ظˆط±ظˆط¯ ط¯ط³طھغŒ طھظˆط¶غŒط­ط§طھ ظپغŒظ„ط¯..."
                           (saved)="onSaveColumnDescription(col, $event)"
                         ></app-inline-desc-editor>
                       </div>
@@ -13802,6 +15703,14 @@ export class CatalogStore {
         @if (activeInspectorTab() === 'metadata') {
           <div class="metadata-tab-content">
             <div class="ai-copilot-toolbar" *hasPermission="'EDIT_DESCRIPTION'">
+              <label class="ai-kb-toggle" style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; margin-left: 10px; cursor: pointer;">
+                <input
+                  type="checkbox"
+                  [checked]="useKnowledgeDocs()"
+                  (change)="useKnowledgeDocs.set($any($event.target).checked)"
+                />
+                <span>ط§ط³طھظپط§ط¯ظ‡ ط§ط² ط§ط³ظ†ط§ط¯ ظ¾ط±ظˆعکظ‡ ط¯ط± طھظˆظ„غŒط¯ طھظˆط¶غŒط­ط§طھ ظ‡ظˆط´ظ…ظ†ط¯</span>
+              </label>
               <button
                 type="button"
                 class="btn btn-sm btn-primary ai-generate-btn"
@@ -14099,7 +16008,6 @@ import {
   CategoryTreeNode,
   ChangeLogItem,
   ColumnItem,
-  DescriptionPolicy,
   PhysicalDatabaseNode,
   SearchHit,
   TableDetail,
@@ -14139,9 +16047,6 @@ export class CatalogExplorerComponent implements OnInit {
   readonly syncJobService = inject(SyncJobService);
   private readonly http = inject(HttpClient);
   private readonly route = inject(ActivatedRoute, { optional: true });
-
-  // Description Display Policy: 'APPROVED_FIRST' | 'SOURCE_FIRST' | 'BOTH'
-  readonly descPolicy = signal<DescriptionPolicy>('BOTH');
 
   // Search & Filter State
   searchQuery = '';
@@ -14223,10 +16128,17 @@ export class CatalogExplorerComponent implements OnInit {
 
   // Table Detail Inspector Drawer
   selectedTable = signal<TableDetail | null>(null);
+  readonly sortedTableColumns = computed<ColumnItem[]>(() =>
+    [...(this.selectedTable()?.columns ?? [])].sort((a, b) => a.ordinal_position - b.ordinal_position)
+  );
   selectedTableId = signal<string | null>(null);
   activeInspectorTab = signal<'columns' | 'metadata' | 'indexes' | 'history' | 'statistics'>('columns');
   isInspectorLoading = signal<boolean>(false);
   isGeneratingAi = signal<boolean>(false);
+  aiGenerationError = signal<string | null>(null);
+  savingColumnIds = signal<Set<string>>(new Set());
+  columnSaveErrors = signal<Record<string, string>>({});
+  columnSaveSuccessIds = signal<Set<string>>(new Set());
   tableHistory = signal<ChangeLogItem[]>([]);
   showDriftResolution = signal<boolean>(false);
   readonly showAiCopilot = signal<boolean>(false);
@@ -14353,18 +16265,6 @@ export class CatalogExplorerComponent implements OnInit {
   });
 
   ngOnInit(): void {
-    // 0. Load persisted description display policy
-    try {
-      if (typeof localStorage !== 'undefined') {
-        const savedPolicy = localStorage.getItem('datacatalog_desc_policy') as DescriptionPolicy;
-        if (savedPolicy === 'APPROVED_FIRST' || savedPolicy === 'SOURCE_FIRST' || savedPolicy === 'BOTH') {
-          this.descPolicy.set(savedPolicy);
-        }
-      }
-    } catch {
-      // Ignore in non-browser/restricted environments
-    }
-
     // 1. Initial Catalog Load
     this.executeSearch();
 
@@ -14405,15 +16305,6 @@ export class CatalogExplorerComponent implements OnInit {
     this.activeObjectTab.set(tab);
   }
 
-  setDescPolicy(policy: DescriptionPolicy): void {
-    this.descPolicy.set(policy);
-    try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('datacatalog_desc_policy', policy);
-      }
-    } catch {}
-  }
-
   triggerDatabaseSync(conn: PhysicalDatabaseNode, event: MouseEvent): void {
     event.stopPropagation();
     this.syncJobService.triggerSync(conn.id).subscribe({
@@ -14442,47 +16333,17 @@ export class CatalogExplorerComponent implements OnInit {
   }
 
   getDisplayDescription(hit: SearchHit): {
-    policy: DescriptionPolicy;
     primaryText: string;
     origin: 'approved' | 'source' | 'none';
     secondaryText?: string;
     secondaryOrigin?: 'approved' | 'source';
   } {
-    const policy = this.descPolicy();
     const app = hit.approved_description?.trim();
     const src = hit.source_description?.trim();
     const eff = hit.effective_description?.trim();
 
-    if (policy === 'APPROVED_FIRST') {
-      if (app) {
-        return { policy, primaryText: app, origin: 'approved' };
-      }
-      if (src) {
-        return { policy, primaryText: src, origin: 'source' };
-      }
-      if (eff) {
-        return { policy, primaryText: eff, origin: 'source' };
-      }
-      return { policy, primaryText: 'ط¨ط¯ظˆظ† طھظˆط¶غŒط­ط§طھ ط«ط¨طھ ط´ط¯ظ‡', origin: 'none' };
-    }
-
-    if (policy === 'SOURCE_FIRST') {
-      if (src) {
-        return { policy, primaryText: src, origin: 'source' };
-      }
-      if (app) {
-        return { policy, primaryText: app, origin: 'approved' };
-      }
-      if (eff) {
-        return { policy, primaryText: eff, origin: 'source' };
-      }
-      return { policy, primaryText: 'ط¨ط¯ظˆظ† طھظˆط¶غŒط­ط§طھ ط«ط¨طھ ط´ط¯ظ‡', origin: 'none' };
-    }
-
-    // BOTH
     if (app && src) {
       return {
-        policy,
         primaryText: app,
         origin: 'approved',
         secondaryText: src,
@@ -14490,15 +16351,15 @@ export class CatalogExplorerComponent implements OnInit {
       };
     }
     if (app) {
-      return { policy, primaryText: app, origin: 'approved' };
+      return { primaryText: app, origin: 'approved' };
     }
     if (src) {
-      return { policy, primaryText: src, origin: 'source' };
+      return { primaryText: src, origin: 'source' };
     }
     if (eff) {
-      return { policy, primaryText: eff, origin: 'source' };
+      return { primaryText: eff, origin: 'source' };
     }
-    return { policy, primaryText: 'ط¨ط¯ظˆظ† طھظˆط¶غŒط­ط§طھ ط«ط¨طھ ط´ط¯ظ‡', origin: 'none' };
+    return { primaryText: 'ط¨ط¯ظˆظ† طھظˆط¶غŒط­ط§طھ ط«ط¨طھ ط´ط¯ظ‡', origin: 'none' };
   }
 
   executeSearch(): void {
@@ -14731,11 +16592,83 @@ export class CatalogExplorerComponent implements OnInit {
   }
 
   // AI Suggestion Generation & Approvals
+  getColumnAiSuggestions(col: ColumnItem): string[] {
+    const multi = col.ai_suggested_descriptions
+      ?.map((item) => (item || '').trim())
+      .filter((item) => item.length > 0);
+    if (multi && multi.length > 0) {
+      return multi.slice(0, 3);
+    }
+    const single = (col.ai_suggested_description || '').trim();
+    return single ? [single] : [];
+  }
+
+  isColumnSuggestionSelected(col: ColumnItem, suggestion: string): boolean {
+    return (
+      col.description_source === 'AI_APPROVED' &&
+      (col.approved_description || '').trim() === suggestion.trim()
+    );
+  }
+
+  isSavingColumn(columnId: string): boolean {
+    return this.savingColumnIds().has(columnId);
+  }
+
+  getColumnSaveError(columnId: string): string | null {
+    return this.columnSaveErrors()[columnId] ?? null;
+  }
+
+  isColumnSavedRecently(columnId: string): boolean {
+    return this.columnSaveSuccessIds().has(columnId);
+  }
+
+  private setColumnSaving(columnId: string, saving: boolean): void {
+    this.savingColumnIds.update((prev) => {
+      const next = new Set(prev);
+      if (saving) {
+        next.add(columnId);
+      } else {
+        next.delete(columnId);
+      }
+      return next;
+    });
+  }
+
+  private setColumnError(columnId: string, message: string | null): void {
+    this.columnSaveErrors.update((prev) => {
+      const next = { ...prev };
+      if (message) {
+        next[columnId] = message;
+      } else {
+        delete next[columnId];
+      }
+      return next;
+    });
+  }
+
+  private markColumnSaved(columnId: string): void {
+    this.columnSaveSuccessIds.update((prev) => {
+      const next = new Set(prev);
+      next.add(columnId);
+      return next;
+    });
+    setTimeout(() => {
+      this.columnSaveSuccessIds.update((prev) => {
+        const next = new Set(prev);
+        next.delete(columnId);
+        return next;
+      });
+    }, 3000);
+  }
+
+  readonly useKnowledgeDocs = signal<boolean>(true);
+
   async generateAiDescriptions(tableId: string): Promise<void> {
     if (this.isGeneratingAi()) return;
     this.isGeneratingAi.set(true);
+    this.aiGenerationError.set(null);
     try {
-      const updated = await this.store.generateAiDescriptions(tableId);
+      const updated = await this.store.generateAiDescriptions(tableId, 1500, this.useKnowledgeDocs());
       this.selectedTable.set(updated);
       this.showToast(
         'ظ¾غŒط´ظ†ظ‡ط§ط¯ظ‡ط§غŒ ظ‡ظˆط´ ظ…طµظ†ظˆط¹غŒ ط¨ط§ ظ…ظˆظپظ‚غŒطھ طھظˆظ„غŒط¯ ط´ط¯. ط¨ط±ط§غŒ ط§ط¹ظ…ط§ظ„ ظ†ظ‡ط§غŒغŒطŒ ظ¾غŒط´ظ†ظ‡ط§ط¯ظ‡ط§ ط±ط§ ط¨ط±ط±ط³غŒ ظˆ طھط§غŒغŒط¯ ع©ظ†غŒط¯.',
@@ -14743,10 +16676,10 @@ export class CatalogExplorerComponent implements OnInit {
       );
     } catch (err: any) {
       const detail = typeof err?.error?.detail === 'string' ? err.error.detail : '';
-      this.showToast(
-        detail || 'ط®ط·ط§ ط¯ط± ط§ط±طھط¨ط§ط· ط¨ط§ ط³ط±ظˆغŒط³ ظ‡ظˆط´ ظ…طµظ†ظˆط¹غŒ (Ollama). ظ„ط·ظپط§ظ‹ ط§ط² ط§ط¬ط±ط§غŒ ط³ط±ظˆغŒط³ Ollama ط§ط·ظ…غŒظ†ط§ظ† ط­ط§طµظ„ ع©ظ†غŒط¯.',
-        'error'
-      );
+      const msg =
+        detail || 'ط®ط·ط§ ط¯ط± ط§ط±طھط¨ط§ط· ط¨ط§ ط³ط±ظˆغŒط³ ظ‡ظˆط´ ظ…طµظ†ظˆط¹غŒ (Ollama). ظ„ط·ظپط§ظ‹ ط§ط² ط§ط¬ط±ط§غŒ ط³ط±ظˆغŒط³ Ollama ط§ط·ظ…غŒظ†ط§ظ† ط­ط§طµظ„ ع©ظ†غŒط¯.';
+      this.aiGenerationError.set(msg);
+      this.showToast(msg, 'error');
     } finally {
       this.isGeneratingAi.set(false);
     }
@@ -14764,9 +16697,12 @@ export class CatalogExplorerComponent implements OnInit {
     }
   }
 
-  async approveAiColumnDescription(col: ColumnItem): Promise<void> {
+  async approveAiColumnDescription(col: ColumnItem, selectedSuggestion?: string): Promise<void> {
+    if (this.isSavingColumn(col.id)) return;
+    this.setColumnSaving(col.id, true);
+    this.setColumnError(col.id, null);
     try {
-      const updated = await this.store.approveAiColumnDescription(col.id);
+      const updated = await this.store.approveAiColumnDescription(col.id, selectedSuggestion);
       this.selectedTable.update((curr) => {
         if (!curr) return null;
         return {
@@ -14774,11 +16710,17 @@ export class CatalogExplorerComponent implements OnInit {
           columns: curr.columns.map((c) => (c.id === col.id ? updated : c)),
         };
       });
+      this.markColumnSaved(col.id);
       const history = await this.store.getTableHistory(col.table_id);
       this.tableHistory.set(history);
       this.showToast(`ظ¾غŒط´ظ†ظ‡ط§ط¯ ظ‡ظˆط´ ظ…طµظ†ظˆط¹غŒ ط¨ط±ط§غŒ ط³طھظˆظ† آ«${col.name}آ» طھط§غŒغŒط¯ ع¯ط±ط¯غŒط¯`, 'success');
-    } catch {
-      this.showToast('ط®ط·ط§ ط¯ط± طھط§غŒغŒط¯ ظ¾غŒط´ظ†ظ‡ط§ط¯ ظ‡ظˆط´ ظ…طµظ†ظˆط¹غŒ ط³طھظˆظ†', 'error');
+    } catch (err: any) {
+      const detail = typeof err?.error?.detail === 'string' ? err.error.detail : '';
+      const msg = detail || 'ط®ط·ط§ ط¯ط± طھط§غŒغŒط¯ ظ¾غŒط´ظ†ظ‡ط§ط¯ ظ‡ظˆط´ ظ…طµظ†ظˆط¹غŒ ط³طھظˆظ†';
+      this.setColumnError(col.id, msg);
+      this.showToast(msg, 'error');
+    } finally {
+      this.setColumnSaving(col.id, false);
     }
   }
 
@@ -14826,6 +16768,9 @@ export class CatalogExplorerComponent implements OnInit {
 
   // Column Approved Description Editor
   async onSaveColumnDescription(col: ColumnItem, newDesc: string): Promise<void> {
+    if (this.isSavingColumn(col.id)) return;
+    this.setColumnSaving(col.id, true);
+    this.setColumnError(col.id, null);
     try {
       const updated = await this.store.updateColumnDescription(col.id, newDesc);
       this.selectedTable.update((curr) => {
@@ -14835,11 +16780,17 @@ export class CatalogExplorerComponent implements OnInit {
           columns: curr.columns.map((c) => (c.id === col.id ? updated : c)),
         };
       });
+      this.markColumnSaved(col.id);
       const history = await this.store.getTableHistory(col.table_id);
       this.tableHistory.set(history);
       this.showToast(`طھظˆط¶غŒط­ط§طھ ظپغŒظ„ط¯ ${col.name} ط°ط®غŒط±ظ‡ ط´ط¯`, 'success');
-    } catch {
-      this.showToast('ط®ط·ط§ ط¯ط± ط°ط®غŒط±ظ‡ طھظˆط¶غŒط­ط§طھ ط³طھظˆظ†', 'error');
+    } catch (err: any) {
+      const detail = typeof err?.error?.detail === 'string' ? err.error.detail : '';
+      const msg = detail || 'ط®ط·ط§ ط¯ط± ط°ط®غŒط±ظ‡ طھظˆط¶غŒط­ط§طھ ط³طھظˆظ†';
+      this.setColumnError(col.id, msg);
+      this.showToast(msg, 'error');
+    } finally {
+      this.setColumnSaving(col.id, false);
     }
   }
 
@@ -15256,7 +17207,7 @@ import {
   ConnectionTestResult,
   DatabaseConnection,
 } from '../models/connection.models';
-import { CategoryTreeNode } from '../../catalog/models/catalog.models';
+import { CategoryTreeNode, PaginatedTreeResponse } from '../../catalog/models/catalog.models';
 
 @Injectable({
   providedIn: 'root',
@@ -15270,6 +17221,23 @@ export class ConnectionService {
    */
   getCategoryTree(): Observable<CategoryTreeNode[]> {
     return this.http.get<CategoryTreeNode[]>('/api/v1/categories/tree');
+  }
+
+  /**
+   * Retrieves a keyset-paginated level of the business category hierarchy tree.
+   */
+  getCategoryTreePage(options?: {
+    parent_id?: string;
+    node_type?: 'category' | 'items';
+    cursor?: string;
+    limit?: number;
+  }): Observable<PaginatedTreeResponse> {
+    let params = new HttpParams();
+    if (options?.parent_id) params = params.set('parent_id', options.parent_id);
+    if (options?.node_type) params = params.set('node_type', options.node_type);
+    if (options?.cursor) params = params.set('cursor', options.cursor);
+    if (options?.limit !== undefined) params = params.set('limit', String(options.limit));
+    return this.http.get<PaginatedTreeResponse>('/api/v1/categories/tree', { params });
   }
 
   /**
@@ -32813,6 +34781,170 @@ export class PaginationComponent {
   }
 }
 
+=== FILE: D:\datacatalog\frontend\src\app\shared\utils\jalali-date.util.ts ===
+/**
+ * Pure TypeScript Jalali (Solar Hijri) <-> Gregorian date conversion & formatting utilities.
+ * Zero external dependencies; handles Persian (غ°-غ¹), Arabic (ظ -ظ©), and ASCII (0-9) digits.
+ */
+
+const PERSIAN_DIGITS = 'غ°غ±غ²غ³غ´غµغ¶غ·غ¸غ¹';
+const ARABIC_DIGITS = 'ظ ظ،ظ¢ظ£ظ¤ظ¥ظ¦ظ§ظ¨ظ©';
+
+export function normalizeDigits(input: string): string {
+  let out = '';
+  for (const ch of input) {
+    const pIdx = PERSIAN_DIGITS.indexOf(ch);
+    if (pIdx !== -1) {
+      out += String(pIdx);
+      continue;
+    }
+    const aIdx = ARABIC_DIGITS.indexOf(ch);
+    if (aIdx !== -1) {
+      out += String(aIdx);
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+export function toPersianDigits(input: string | number): string {
+  return String(input).replace(/\d/g, (d) => PERSIAN_DIGITS[Number(d)]);
+}
+
+function div(a: number, b: number): number {
+  return Math.trunc(a / b);
+}
+
+/**
+ * Converts a Gregorian (gy, gm, gd) date to Jalali (jy, jm, jd).
+ * gm is 1-based (1..12), gd is 1-based (1..31).
+ */
+export function gregorianToJalali(gy: number, gm: number, gd: number): [number, number, number] {
+  const gdm = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+  const gy2 = gm > 2 ? gy + 1 : gy;
+  let days =
+    355666 +
+    365 * gy +
+    div(gy2 + 3, 4) -
+    div(gy2 + 99, 100) +
+    div(gy2 + 399, 400) +
+    gd +
+    gdm[gm - 1];
+  let jy = -1595 + 33 * div(days, 12053);
+  days %= 12053;
+  jy += 4 * div(days, 1461);
+  days %= 1461;
+  if (days > 365) {
+    jy += div(days - 1, 365);
+    days = (days - 1) % 365;
+  }
+  const jm = days < 186 ? 1 + div(days, 31) : 7 + div(days - 186, 30);
+  const jd = 1 + (days < 186 ? days % 31 : (days - 186) % 30);
+  return [jy, jm, jd];
+}
+
+/**
+ * Converts a Jalali (jy, jm, jd) date to Gregorian (gy, gm, gd).
+ * jm is 1-based (1..12), jd is 1-based (1..31).
+ */
+export function jalaliToGregorian(jy: number, jm: number, jd: number): [number, number, number] {
+  const jyAdj = jy + 1595;
+  let days =
+    -355668 +
+    365 * jyAdj +
+    div(jyAdj, 33) * 8 +
+    div((jyAdj % 33) + 3, 4) +
+    jd +
+    (jm < 7 ? (jm - 1) * 31 : (jm - 7) * 30 + 186);
+  let gy = 400 * div(days, 146097);
+  days %= 146097;
+  if (days > 36524) {
+    gy += 100 * div(--days, 36524);
+    days %= 36524;
+    if (days >= 365) days++;
+  }
+  gy += 4 * div(days, 1461);
+  days %= 1461;
+  if (days > 365) {
+    gy += div(days - 1, 365);
+    days = (days - 1) % 365;
+  }
+  let gd = days + 1;
+  const salA = [
+    0,
+    31,
+    (gy % 4 === 0 && gy % 100 !== 0) || gy % 400 === 0 ? 29 : 28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    30,
+    31,
+  ];
+  let gm = 0;
+  for (; gm < 13 && gd > salA[gm]; gm++) {
+    gd -= salA[gm];
+  }
+  return [gy, gm, gd];
+}
+
+/**
+ * Formats an ISO-8601 date/timestamp string into YYYY/MM/DD (Jalali, ASCII digits for input editing
+ * or Persian digits for display).
+ */
+export function isoToJalaliInput(isoString: string | null | undefined): string {
+  if (!isoString) return '';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '';
+  const [jy, jm, jd] = gregorianToJalali(
+    date.getUTCFullYear(),
+    date.getUTCMonth() + 1,
+    date.getUTCDate()
+  );
+  return `${jy}/${String(jm).padStart(2, '0')}/${String(jd).padStart(2, '0')}`;
+}
+
+export function formatJalaliDisplay(isoString: string | null | undefined): string {
+  const ascii = isoToJalaliInput(isoString);
+  return ascii ? toPersianDigits(ascii) : '';
+}
+
+/**
+ * Parses a Jalali date string (YYYY/MM/DD or YYYY-MM-DD, Persian or ASCII digits)
+ * into an ISO-8601 UTC midnight string, or returns null if invalid.
+ */
+export function jalaliInputToIso(jalaliStr: string | null | undefined): string | null {
+  if (!jalaliStr) return null;
+  const normalized = normalizeDigits(jalaliStr.trim()).replace(/-/g, '/');
+  const match = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(normalized);
+  if (!match) return null;
+  const jy = Number(match[1]);
+  const jm = Number(match[2]);
+  const jd = Number(match[3]);
+  if (jy < 1300 || jy > 1500 || jm < 1 || jm > 12 || jd < 1 || jd > 31) {
+    return null;
+  }
+  if (jm > 6 && jd > 30) {
+    return null;
+  }
+  const [gy, gm, gd] = jalaliToGregorian(jy, jm, jd);
+  // Round-trip check for Esfand 30 in non-leap years
+  const [rjy, rjm, rjd] = gregorianToJalali(gy, gm, gd);
+  if (rjy !== jy || rjm !== jm || rjd !== jd) {
+    return null;
+  }
+  return new Date(Date.UTC(gy, gm - 1, gd, 0, 0, 0)).toISOString();
+}
+
+export function todayJalaliInput(): string {
+  return isoToJalaliInput(new Date().toISOString());
+}
+
 === FILE: D:\datacatalog\frontend\src\app\app.component.css ===
 :host {
   display: block;
@@ -33670,6 +35802,7 @@ import { RoleManagementComponent } from './features/access-control/roles/role-ma
 import { DbUserMonitorComponent } from './features/access-control/db-users/db-user-monitor.component';
 import { ScheduleManagementComponent } from './features/schedules/schedule-management.component';
 import { SyncMonitorComponent } from './features/sync-monitor/sync-monitor.component';
+import { KnowledgeBaseComponent } from './features/catalog/components/knowledge-base/knowledge-base.component';
 
 export const routes: Routes = [
   {
@@ -33687,6 +35820,12 @@ export const routes: Routes = [
     component: CatalogExplorerComponent,
     canActivate: [authGuard],
     title: 'ع©ط§ظˆط´ع¯ط± ع©ط§طھط§ظ„ظˆع¯ ظˆ ط¯ط±ط®طھظˆط§ط±ظ‡ ط¯ط§ط¯ظ‡ - ط³ط§ظ…ط§ظ†ظ‡ ط¯ط§ط¯ظ‡',
+  },
+  {
+    path: 'ai/knowledge-base',
+    component: KnowledgeBaseComponent,
+    canActivate: [authGuard],
+    title: 'ظ¾ط§غŒع¯ط§ظ‡ ط¯ط§ظ†ط´ ظˆ ط§ط³ظ†ط§ط¯ ظ¾ط±ظˆعکظ‡ - ط³ط§ظ…ط§ظ†ظ‡ ط¯ط§ط¯ظ‡',
   },
   {
     path: 'connections',
@@ -33783,6 +35922,16 @@ export const routes: Routes = [
     redirectTo: 'catalog',
   },
 ];
+
+=== FILE: D:\datacatalog\frontend\src\environments\environment.prod.ts ===
+export const environment = {
+  production: true,
+};
+
+=== FILE: D:\datacatalog\frontend\src\environments\environment.ts ===
+export const environment = {
+  production: false,
+};
 
 === FILE: D:\datacatalog\frontend\src\index.html ===
 <!doctype html>

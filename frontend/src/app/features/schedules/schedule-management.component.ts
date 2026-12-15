@@ -13,7 +13,10 @@ import { Router } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { cronValidator } from '../connections/validators/cron.validator';
 import { DatabaseConnection } from '../connections/models/connection.models';
-import { CategoryTreeNode } from '../catalog/models/catalog.models';
+import {
+  CategoryTreeNode,
+} from '../catalog/models/catalog.models';
+import { CategoryResponse } from '../taxonomy/services/category.service';
 
 export interface DatabaseNodeItem {
   id: string;
@@ -173,7 +176,7 @@ export class ScheduleManagementComponent implements OnInit {
         matchingChildren.some((child) => child.hasMatchingDescendants || child.connections.length > 0);
 
       const totalDbs =
-        assigned.length +
+        matchingConnections.length +
         matchingChildren.reduce((acc, child) => acc + child.totalDatabasesCount, 0);
 
       return {
@@ -205,8 +208,10 @@ export class ScheduleManagementComponent implements OnInit {
     const activeFilters = this.hasActiveTreeFilters();
 
     const assignedIds = new Set<string>();
+    const validCategoryIds = new Set<string>();
     const collectAssignedIds = (nodes: CategoryTreeNode[]) => {
       for (const cat of nodes) {
+        validCategoryIds.add(cat.id);
         if (cat.databases) {
           for (const db of cat.databases) {
             assignedIds.add(db.id);
@@ -220,7 +225,7 @@ export class ScheduleManagementComponent implements OnInit {
     collectAssignedIds(rawCategories);
 
     for (const c of allConns) {
-      if (c.category_id) {
+      if (c.category_id && validCategoryIds.has(c.category_id)) {
         assignedIds.add(c.id);
       }
     }
@@ -336,25 +341,53 @@ export class ScheduleManagementComponent implements OnInit {
   loadCategoryTree(): void {
     this.isLoadingTree.set(true);
     forkJoin({
-      categories: this.http.get<CategoryTreeNode[]>('/api/v1/categories/tree'),
+      categories: this.http.get<CategoryResponse[]>('/api/v1/categories'),
       connections: this.http.get<DatabaseConnection[]>('/api/v1/connections'),
     }).subscribe({
       next: ({ categories, connections }) => {
-        this.rawCategories.set(categories || []);
+        const activeCategories = (categories || []).filter((c) => c.status !== 'INACTIVE');
+        const nodeMap = new Map<string, CategoryTreeNode>();
+        for (const cat of activeCategories) {
+          nodeMap.set(cat.id, {
+            id: cat.id,
+            name: cat.name,
+            description: cat.description ?? null,
+            parent_id: cat.parent_id ?? null,
+            status: cat.status ?? 'ACTIVE',
+            assigned_tables_count: cat.assigned_tables_count ?? 0,
+            tables: [],
+            databases: [],
+            children: [],
+          });
+        }
+
+        const rootCategories: CategoryTreeNode[] = [];
+        for (const cat of activeCategories) {
+          const node = nodeMap.get(cat.id)!;
+          if (cat.parent_id && nodeMap.has(cat.parent_id)) {
+            nodeMap.get(cat.parent_id)!.children.push(node);
+          } else {
+            rootCategories.push(node);
+          }
+        }
+
+        this.rawCategories.set(rootCategories);
         this.connections.set(connections || []);
         this.isLoadingTree.set(false);
 
-        // Auto-expand all top-level categories and uncategorized branch initially
+        // Auto-expand all categories (including subcategories) and uncategorized branch initially
         const initialExpanded = new Set<string>();
-        (categories || []).forEach((c) => initialExpanded.add(c.id));
+        nodeMap.forEach((_, id) => initialExpanded.add(id));
         initialExpanded.add('uncategorized');
         this.expandedCategoryIds.set(initialExpanded);
 
         // Auto-select first connection if any
         if (connections && connections.length > 0) {
           const firstConn = connections[0];
-          const cat = (categories || []).find((c) => c.id === firstConn.category_id);
-          this.selectConnection(firstConn, cat?.name);
+          const catName = firstConn.category_id
+            ? nodeMap.get(firstConn.category_id)?.name ?? firstConn.category_name
+            : firstConn.category_name;
+          this.selectConnection(firstConn, catName ?? undefined);
         }
       },
       error: () => {

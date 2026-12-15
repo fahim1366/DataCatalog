@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -16,7 +18,6 @@ from backend.src.core.database import (
     check_database_health,
     dispose_engine,
     engine,
-    ensure_ai_embeddings_schema,
 )
 
 logger = logging.getLogger(__name__)
@@ -34,24 +35,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    """Application lifespan context manager for startup pre-flight and graceful shutdown."""
-    # Ensure idempotent schema safety for sync_jobs and catalog_columns tables
-    try:
-        async with engine.begin() as conn:
-            await conn.execute(
-                text("ALTER TABLE sync_jobs ADD COLUMN IF NOT EXISTS priority INTEGER NOT NULL DEFAULT 0;")
-            )
-            await conn.execute(
-                text("ALTER TABLE catalog_columns ADD COLUMN IF NOT EXISTS referenced_table VARCHAR(255);")
-            )
-            await conn.execute(
-                text("ALTER TABLE catalog_columns ADD COLUMN IF NOT EXISTS referenced_column VARCHAR(255);")
-            )
-            logger.info("Idempotent schema checks passed: priority on sync_jobs and FK target columns on catalog_columns.")
-        vector_active = await ensure_ai_embeddings_schema(engine)
-        logger.info("AI embeddings schema ready (pgvector_active=%s).", vector_active)
-    except Exception as exc:
-        logger.warning("Could not execute startup schema check: %s", exc)
+    """Application lifespan context manager for graceful shutdown."""
     yield
     await dispose_engine()
 
@@ -93,3 +77,50 @@ async def health_check():
         "status": "UP",
         "database": db_health,
     }
+
+
+@app.get("/health/live", tags=["Health"])
+async def health_live():
+    """Kubernetes liveness probe: returns immediately with zero external checks."""
+    return {"status": "alive"}
+
+
+@app.get("/health/ready", tags=["Health"])
+async def health_ready():
+    """Kubernetes readiness probe: verifies PostgreSQL (SELECT 1) and Redis (PING) within 2s timeouts."""
+    import redis.asyncio as aioredis
+
+    db_status = "down"
+    redis_status = "down"
+
+    async def _check_db() -> None:
+        async with engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
+
+    try:
+        await asyncio.wait_for(_check_db(), timeout=2.0)
+        db_status = "up"
+    except Exception as exc:
+        logger.warning("Readiness DB check failed: %s", exc)
+
+    redis_client = None
+    try:
+        redis_client = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
+        await asyncio.wait_for(redis_client.ping(), timeout=2.0)
+        redis_status = "up"
+    except Exception as exc:
+        logger.warning("Readiness Redis check failed: %s", exc)
+    finally:
+        if redis_client is not None:
+            try:
+                await redis_client.aclose()
+            except Exception:
+                pass
+
+    if db_status == "up" and redis_status == "up":
+        return {"status": "ready", "checks": {"database": db_status, "redis": redis_status}}
+
+    return JSONResponse(
+        status_code=503,
+        content={"status": "not_ready", "checks": {"database": db_status, "redis": redis_status}},
+    )

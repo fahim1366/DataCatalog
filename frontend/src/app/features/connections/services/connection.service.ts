@@ -1,12 +1,16 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, map } from 'rxjs';
 import {
   ConnectionCreateRequest,
   ConnectionTestResult,
   DatabaseConnection,
 } from '../models/connection.models';
-import { CategoryTreeNode } from '../../catalog/models/catalog.models';
+import {
+  CategoryTreeNode,
+  PaginatedTreeResponse,
+  unwrapCategoryTreeResponse,
+} from '../../catalog/models/catalog.models';
 
 @Injectable({
   providedIn: 'root',
@@ -19,7 +23,26 @@ export class ConnectionService {
    * Retrieves business category hierarchy tree.
    */
   getCategoryTree(): Observable<CategoryTreeNode[]> {
-    return this.http.get<CategoryTreeNode[]>('/api/v1/categories/tree');
+    return this.http
+      .get<PaginatedTreeResponse | CategoryTreeNode[]>('/api/v1/categories/tree')
+      .pipe(map((res) => unwrapCategoryTreeResponse(res)));
+  }
+
+  /**
+   * Retrieves a keyset-paginated level of the business category hierarchy tree.
+   */
+  getCategoryTreePage(options?: {
+    parent_id?: string;
+    node_type?: 'category' | 'items';
+    cursor?: string;
+    limit?: number;
+  }): Observable<PaginatedTreeResponse> {
+    let params = new HttpParams();
+    if (options?.parent_id) params = params.set('parent_id', options.parent_id);
+    if (options?.node_type) params = params.set('node_type', options.node_type);
+    if (options?.cursor) params = params.set('cursor', options.cursor);
+    if (options?.limit !== undefined) params = params.set('limit', String(options.limit));
+    return this.http.get<PaginatedTreeResponse>('/api/v1/categories/tree', { params });
   }
 
   /**

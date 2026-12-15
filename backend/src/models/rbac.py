@@ -11,6 +11,7 @@ from sqlalchemy import (
     Enum,
     ForeignKey,
     Index,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -61,6 +62,7 @@ class EntityType(str, enum.Enum):
     USER = "USER"
     ROLE = "ROLE"
     CATEGORY = "CATEGORY"
+    KNOWLEDGE_DOCUMENT = "KNOWLEDGE_DOCUMENT"
 
 
 class PermissionRule(Base):
@@ -213,4 +215,30 @@ class CategoryAssignment(Base):
             "category_id", "entity_type", "entity_id", name="uq_cat_assign"
         ),
         Index("idx_cat_assign_lookup", "entity_type", "entity_id", "category_id"),
+    )
+
+
+class CategoryClosure(Base):
+    """Transitive closure table for O(1) category hierarchy RBAC and ancestry lookups."""
+
+    __tablename__ = "category_closure"
+
+    ancestor_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("categories.id", ondelete="CASCADE"),
+        primary_key=True,
+        nullable=False,
+    )
+    descendant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("categories.id", ondelete="CASCADE"),
+        primary_key=True,
+        nullable=False,
+    )
+    depth: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("depth >= 0", name="ck_category_closure_depth_non_negative"),
+        Index("idx_category_closure_descendant_ancestor", "descendant_id", "ancestor_id"),
+        Index("idx_category_closure_ancestor_depth", "ancestor_id", "depth", "descendant_id"),
     )

@@ -10,10 +10,12 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     String,
     Text,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -23,6 +25,7 @@ from backend.src.models.base import Base
 
 if TYPE_CHECKING:
     from backend.src.models.catalog import DatabaseSchema
+    from backend.src.models.identity import User
     from backend.src.models.sync_jobs import SyncJob
 
 
@@ -69,6 +72,18 @@ class DatabaseConnection(Base):
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("true")
     )
+    assigned_expert_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    assigned_expert_name: Mapped[Optional[str]] = mapped_column(
+        String(255), nullable=True
+    )
+    assigned_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("clock_timestamp()")
     )
@@ -91,6 +106,14 @@ class DatabaseConnection(Base):
     )
     sync_jobs: Mapped[List["SyncJob"]] = relationship(
         "SyncJob",
+        back_populates="connection",
+        cascade="all, delete-orphan",
+    )
+    assigned_expert: Mapped[Optional["User"]] = relationship(
+        "User", foreign_keys=[assigned_expert_id]
+    )
+    user_annotations: Mapped[List["DbUserAnnotation"]] = relationship(
+        "DbUserAnnotation",
         back_populates="connection",
         cascade="all, delete-orphan",
     )
@@ -145,5 +168,48 @@ class SyncSchedule(Base):
     )
     sync_jobs: Mapped[List["SyncJob"]] = relationship(
         "SyncJob", back_populates="schedule"
+    )
+
+
+class DbUserAnnotation(Base):
+    __tablename__ = "db_user_annotations"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    connection_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("database_connections.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    db_username: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    updated_by_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=text("clock_timestamp()"),
+        onupdate=text("clock_timestamp()"),
+        nullable=False,
+    )
+
+    connection: Mapped["DatabaseConnection"] = relationship(
+        "DatabaseConnection", back_populates="user_annotations"
+    )
+    updated_by: Mapped[Optional["User"]] = relationship(
+        "User", foreign_keys=[updated_by_id]
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "connection_id",
+            "db_username",
+            name="uq_db_user_annotations_conn_user",
+        ),
+        Index("ix_db_user_annotations_connection_id", "connection_id"),
     )
 

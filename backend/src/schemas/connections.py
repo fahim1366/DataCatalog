@@ -149,3 +149,16 @@ class BatchScheduleResponse(BaseModel):
     cron_expression: str
     is_enabled: bool
     schedules: List[SyncScheduleResponse] = Field(default_factory=list)
+
+
+class UpdateConnectionAssignmentRequest(BaseModel):
+    assigned_expert_id: Optional[uuid.UUID] = None
+    assigned_expert_name: Optional[str] = Field(default=None, max_length=255)
+    assigned_at: Optional[datetime] = None
+
+
+class ConnectionAssignmentResponse(BaseModel):
+    connection_id: uuid.UUID
+    assigned_expert_id: Optional[uuid.UUID] = None
+    assigned_expert_name: Optional[str] = None
+    assigned_at: Optional[datetime] = None

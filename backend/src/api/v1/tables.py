@@ -1,15 +1,22 @@
 from __future__ import annotations
 
+import base64
+import json
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 import uuid
 from pydantic import BaseModel, ConfigDict, Field
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, exists, func, not_, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from backend.src.api.dependencies.rbac import UserContext, build_table_rbac_filter, get_current_user
+from backend.src.api.dependencies.rbac import (
+    UserContext,
+    build_table_rbac_filter,
+    get_current_user,
+    user_rule_matches,
+)
 from backend.src.core.database import get_db_session
 from backend.src.models.catalog import (
     CatalogColumn,
@@ -26,6 +33,8 @@ from backend.src.models.rbac import (
     EntityType,
     PermissionAction,
     PermissionEffect,
+    PermissionRule,
+    ResourceType,
 )
 from backend.src.models.versioning import SchemaChangeLog, SchemaChangeType
 from backend.src.schemas.catalog import (
@@ -109,12 +118,50 @@ class CatalogObjectsResponse(BaseModel):
     functions: List[CatalogObjectItem] = Field(default_factory=list)
 
 
+class TreeNodeItem(BaseModel):
+    id: uuid.UUID
+    node_type: str
+    name: str
+    parent_id: Optional[uuid.UUID] = None
+    has_children: bool = False
+    child_count: int = 0
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+
+
+class PaginatedTreeResponse(BaseModel):
+    items: List[TreeNodeItem]
+    next_cursor: Optional[str] = None
+    has_more: bool = False
+
+
+def _encode_tree_cursor(sort_val: str, item_id: uuid.UUID) -> str:
+    raw = json.dumps({"sort": sort_val, "id": str(item_id)}).encode("utf-8")
+    return base64.urlsafe_b64encode(raw).decode("utf-8")
+
+
+def _decode_tree_cursor(cursor: str) -> tuple[str, uuid.UUID]:
+    try:
+        data = json.loads(base64.urlsafe_b64decode(cursor.encode("utf-8")).decode("utf-8"))
+        return str(data["sort"]), uuid.UUID(str(data["id"]))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="نشانگر صفحه‌بندی (cursor) نامعتبر است.",
+        ) from exc
+
+
 @router.get(
     "/tables/tree/physical",
-    response_model=List[PhysicalDatabaseNode],
-    summary="Get physical database hierarchy tree",
+    response_model=PaginatedTreeResponse,
+    summary="Get keyset-paginated physical database hierarchy tree (one level at a time)",
 )
 async def get_physical_tree(
+    parent_id: Optional[uuid.UUID] = Query(None, description="Parent connection_id (for schema) or schema_id (for table)"),
+    node_type: Optional[Literal["connection", "schema", "table"]] = Query(
+        None, description="Hierarchy level to fetch: connection, schema, or table"
+    ),
+    cursor: Optional[str] = Query(None, description="Opaque base64url keyset cursor"),
+    limit: int = Query(50, ge=1, le=200, description="Maximum items per page (1..200)"),
     search: Optional[str] = Query(None, description="Search connection name, database, host, or owner"),
     engine_type: Optional[str] = Query(None, description="Filter by engine dialect"),
     host: Optional[str] = Query(None, description="Filter by host IP or address"),
@@ -122,113 +169,210 @@ async def get_physical_tree(
     is_active: Optional[bool] = Query(None, description="Filter by active status"),
     user_ctx: UserContext = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
-) -> List[PhysicalDatabaseNode]:
+) -> PaginatedTreeResponse:
     """
-    Returns full physical tree (Connection -> Schema -> Table) filtered by user RBAC VIEW_METADATA and optional search criteria.
+    Returns one hierarchy level of the physical tree (Connection -> Schema -> Table)
+    using deterministic keyset pagination (name, id) and SQL-pushed RBAC filtering.
     """
-    # 1. Fetch connections and schemas
-    conn_stmt = (
-        select(DatabaseConnection)
-        .options(selectinload(DatabaseConnection.schemas))
-    )
-    if is_active is not None:
-        conn_stmt = conn_stmt.where(DatabaseConnection.is_active == is_active)
-    else:
-        conn_stmt = conn_stmt.where(DatabaseConnection.is_active == True)
-
-    if engine_type is not None and engine_type.strip():
-        try:
-            normalized_engine = DatabaseEngine(engine_type.strip().upper())
-        except ValueError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"Invalid engine dialect '{engine_type}'. Supported engines: {[e.value for e in DatabaseEngine]}",
-            ) from exc
-        conn_stmt = conn_stmt.where(DatabaseConnection.engine_type == normalized_engine)
-    if host is not None and host.strip():
-        conn_stmt = conn_stmt.where(DatabaseConnection.host.ilike(f"%{host.strip()}%"))
-    if owner is not None and owner.strip():
-        conn_stmt = conn_stmt.where(DatabaseConnection.owner.ilike(f"%{owner.strip()}%"))
-    if search is not None and search.strip():
-        term = f"%{search.strip()}%"
-        conn_stmt = conn_stmt.where(
-            or_(
-                DatabaseConnection.name.ilike(term),
-                DatabaseConnection.database_name.ilike(term),
-                DatabaseConnection.host.ilike(term),
-                DatabaseConnection.owner.ilike(term),
-            )
-        )
-    conn_stmt = conn_stmt.order_by(DatabaseConnection.name.asc())
-    conn_res = await db.execute(conn_stmt)
-    connections = conn_res.scalars().all()
-
-    # 2. Fetch all authorized tables with column counts
-    tbl_stmt = (
-        select(
-            CatalogTable.id,
-            CatalogTable.schema_id,
-            CatalogTable.name,
-            CatalogTable.table_type,
-            CatalogTable.row_count_estimate,
-            func.count(CatalogColumn.id).label("column_count"),
-        )
-        .outerjoin(
-            CatalogColumn,
-            (CatalogColumn.table_id == CatalogTable.id) & (CatalogColumn.status != LifecycleStatus.DELETED),
-        )
-        .where(CatalogTable.status != LifecycleStatus.DELETED)
-        .group_by(CatalogTable.id, CatalogTable.schema_id, CatalogTable.name, CatalogTable.table_type, CatalogTable.row_count_estimate)
-        .order_by(CatalogTable.name.asc())
-    )
+    level = node_type or ("connection" if parent_id is None else "schema")
+    cursor_pair = _decode_tree_cursor(cursor) if cursor else None
     rbac_filter = build_table_rbac_filter(user_ctx=user_ctx, action=PermissionAction.VIEW_METADATA)
-    tbl_stmt = rbac_filter(tbl_stmt)
-    tbl_res = await db.execute(tbl_stmt)
 
-    tables_by_schema: Dict[uuid.UUID, List[PhysicalTableNode]] = {}
-    for tid, sid, tname, ttype, trows, col_count in tbl_res.all():
-        if sid not in tables_by_schema:
-            tables_by_schema[sid] = []
-        tables_by_schema[sid].append(
-            PhysicalTableNode(
-                id=tid,
-                name=tname,
-                table_type=ttype.value if hasattr(ttype, "value") else str(ttype),
-                row_count_estimate=trows,
-                column_count=col_count,
-            )
-        )
+    items: List[TreeNodeItem] = []
 
-    # 3. Assemble response
-    result_tree: List[PhysicalDatabaseNode] = []
-    for conn in connections:
-        schema_nodes: List[PhysicalSchemaNode] = []
-        for s in conn.schemas:
-            s_tables = tables_by_schema.get(s.id, [])
-            schema_nodes.append(
-                PhysicalSchemaNode(
-                    id=s.id,
-                    name=s.name,
-                    table_count=len(s_tables),
-                    tables=s_tables,
+    if level == "connection":
+        conn_stmt = select(DatabaseConnection)
+        if is_active is not None:
+            conn_stmt = conn_stmt.where(DatabaseConnection.is_active == is_active)
+        else:
+            conn_stmt = conn_stmt.where(DatabaseConnection.is_active == True)
+
+        if engine_type is not None and engine_type.strip():
+            try:
+                normalized_engine = DatabaseEngine(engine_type.strip().upper())
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Invalid engine dialect '{engine_type}'. Supported engines: {[e.value for e in DatabaseEngine]}",
+                ) from exc
+            conn_stmt = conn_stmt.where(DatabaseConnection.engine_type == normalized_engine)
+        if host is not None and host.strip():
+            conn_stmt = conn_stmt.where(DatabaseConnection.host.ilike(f"%{host.strip()}%"))
+        if owner is not None and owner.strip():
+            conn_stmt = conn_stmt.where(DatabaseConnection.owner.ilike(f"%{owner.strip()}%"))
+        if search is not None and search.strip():
+            term = f"%{search.strip()}%"
+            conn_stmt = conn_stmt.where(
+                or_(
+                    DatabaseConnection.name.ilike(term),
+                    DatabaseConnection.database_name.ilike(term),
+                    DatabaseConnection.host.ilike(term),
+                    DatabaseConnection.owner.ilike(term),
                 )
             )
-        result_tree.append(
-            PhysicalDatabaseNode(
-                id=conn.id,
-                name=conn.name,
-                database_name=conn.database_name,
-                engine_type=conn.engine_type.value if hasattr(conn.engine_type, "value") else str(conn.engine_type),
-                host=conn.host,
-                port=conn.port,
-                owner=conn.owner,
-                collation=conn.collation,
-                is_active=conn.is_active,
-                schemas=schema_nodes,
+
+        if not user_ctx.is_superadmin:
+            auth_tbl_exists = exists(
+                rbac_filter(
+                    select(1)
+                    .select_from(CatalogTable)
+                    .join(DatabaseSchema, DatabaseSchema.id == CatalogTable.schema_id)
+                    .where(
+                        DatabaseSchema.connection_id == DatabaseConnection.id,
+                        DatabaseSchema.status != LifecycleStatus.DELETED,
+                        CatalogTable.status != LifecycleStatus.DELETED,
+                    )
+                )
+            )
+            conn_stmt = conn_stmt.where(auth_tbl_exists)
+
+        if cursor_pair is not None:
+            conn_stmt = conn_stmt.where(
+                tuple_(DatabaseConnection.name, DatabaseConnection.id) > cursor_pair
+            )
+
+        conn_stmt = conn_stmt.order_by(DatabaseConnection.name.asc(), DatabaseConnection.id.asc()).limit(limit + 1)
+        rows = list((await db.execute(conn_stmt)).scalars().all())
+        has_more = len(rows) > limit
+        page_rows = rows[:limit]
+
+        for conn in page_rows:
+            s_count_res = await db.execute(
+                select(func.count(DatabaseSchema.id)).where(
+                    DatabaseSchema.connection_id == conn.id,
+                    DatabaseSchema.status != LifecycleStatus.DELETED,
+                )
+            )
+            s_count = int(s_count_res.scalar_one() or 0)
+            items.append(
+                TreeNodeItem(
+                    id=conn.id,
+                    node_type="connection",
+                    name=conn.name,
+                    parent_id=None,
+                    has_children=s_count > 0,
+                    child_count=s_count,
+                    metadata={
+                        "database_name": conn.database_name,
+                        "engine_type": conn.engine_type.value if hasattr(conn.engine_type, "value") else str(conn.engine_type),
+                        "host": conn.host,
+                        "port": conn.port,
+                        "owner": conn.owner,
+                        "collation": conn.collation,
+                        "is_active": conn.is_active,
+                    },
+                )
+            )
+
+    elif level == "schema":
+        if parent_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="شناسه والد (parent_id) برای سطح اسکیما الزامی است.",
+            )
+        sch_stmt = select(DatabaseSchema).where(
+            DatabaseSchema.connection_id == parent_id,
+            DatabaseSchema.status != LifecycleStatus.DELETED,
+        )
+        if not user_ctx.is_superadmin:
+            auth_tbl_exists = exists(
+                rbac_filter(
+                    select(1)
+                    .select_from(CatalogTable)
+                    .where(
+                        CatalogTable.schema_id == DatabaseSchema.id,
+                        CatalogTable.status != LifecycleStatus.DELETED,
+                    )
+                )
+            )
+            sch_stmt = sch_stmt.where(auth_tbl_exists)
+
+        if cursor_pair is not None:
+            sch_stmt = sch_stmt.where(tuple_(DatabaseSchema.name, DatabaseSchema.id) > cursor_pair)
+
+        sch_stmt = sch_stmt.order_by(DatabaseSchema.name.asc(), DatabaseSchema.id.asc()).limit(limit + 1)
+        rows = list((await db.execute(sch_stmt)).scalars().all())
+        has_more = len(rows) > limit
+        page_rows = rows[:limit]
+
+        for sch in page_rows:
+            t_count_stmt = rbac_filter(
+                select(func.count(CatalogTable.id)).where(
+                    CatalogTable.schema_id == sch.id,
+                    CatalogTable.status != LifecycleStatus.DELETED,
+                )
+            )
+            t_count = int((await db.execute(t_count_stmt)).scalar_one() or 0)
+            items.append(
+                TreeNodeItem(
+                    id=sch.id,
+                    node_type="schema",
+                    name=sch.name,
+                    parent_id=sch.connection_id,
+                    has_children=t_count > 0,
+                    child_count=t_count,
+                    metadata={},
+                )
+            )
+
+    else:  # level == "table"
+        if parent_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="شناسه والد (parent_id) برای سطح جدول الزامی است.",
+            )
+        tbl_stmt = (
+            select(
+                CatalogTable.id,
+                CatalogTable.schema_id,
+                CatalogTable.name,
+                CatalogTable.table_type,
+                CatalogTable.row_count_estimate,
+                func.count(CatalogColumn.id).label("column_count"),
+            )
+            .outerjoin(
+                CatalogColumn,
+                (CatalogColumn.table_id == CatalogTable.id) & (CatalogColumn.status != LifecycleStatus.DELETED),
+            )
+            .where(
+                CatalogTable.schema_id == parent_id,
+                CatalogTable.status != LifecycleStatus.DELETED,
+            )
+            .group_by(
+                CatalogTable.id,
+                CatalogTable.schema_id,
+                CatalogTable.name,
+                CatalogTable.table_type,
+                CatalogTable.row_count_estimate,
             )
         )
+        tbl_stmt = rbac_filter(tbl_stmt)
+        if cursor_pair is not None:
+            tbl_stmt = tbl_stmt.where(tuple_(CatalogTable.name, CatalogTable.id) > cursor_pair)
+        tbl_stmt = tbl_stmt.order_by(CatalogTable.name.asc(), CatalogTable.id.asc()).limit(limit + 1)
+        rows = (await db.execute(tbl_stmt)).all()
+        has_more = len(rows) > limit
+        page_rows = rows[:limit]
 
-    return result_tree
+        for tid, sid, tname, ttype, trows, col_count in page_rows:
+            items.append(
+                TreeNodeItem(
+                    id=tid,
+                    node_type="table",
+                    name=tname,
+                    parent_id=sid,
+                    has_children=False,
+                    child_count=int(col_count or 0),
+                    metadata={
+                        "table_type": ttype.value if hasattr(ttype, "value") else str(ttype),
+                        "row_count_estimate": trows,
+                        "column_count": int(col_count or 0),
+                    },
+                )
+            )
+
+    next_cursor = _encode_tree_cursor(items[-1].name, items[-1].id) if has_more and items else None
+    return PaginatedTreeResponse(items=items, next_cursor=next_cursor, has_more=has_more)
 
 
 @router.get(
@@ -468,6 +612,48 @@ async def get_catalog_objects(
             )
         if schema:
             routine_query = routine_query.where(DatabaseSchema.name == schema)
+
+        if not user_ctx.is_superadmin:
+            allow_routine = exists(
+                select(1)
+                .select_from(PermissionRule)
+                .where(
+                    user_rule_matches(user_ctx),
+                    PermissionRule.action == PermissionAction.VIEW_METADATA,
+                    PermissionRule.effect == PermissionEffect.ALLOW,
+                    or_(
+                        PermissionRule.resource_type == ResourceType.GLOBAL,
+                        and_(
+                            PermissionRule.resource_type == ResourceType.DATABASE,
+                            PermissionRule.resource_id == DatabaseSchema.connection_id,
+                        ),
+                        and_(
+                            PermissionRule.resource_type == ResourceType.SCHEMA,
+                            PermissionRule.resource_id == CatalogRoutine.schema_id,
+                        ),
+                    ),
+                )
+            )
+            deny_routine = exists(
+                select(1)
+                .select_from(PermissionRule)
+                .where(
+                    user_rule_matches(user_ctx),
+                    PermissionRule.action == PermissionAction.VIEW_METADATA,
+                    PermissionRule.effect == PermissionEffect.DENY,
+                    or_(
+                        and_(
+                            PermissionRule.resource_type == ResourceType.DATABASE,
+                            PermissionRule.resource_id == DatabaseSchema.connection_id,
+                        ),
+                        and_(
+                            PermissionRule.resource_type == ResourceType.SCHEMA,
+                            PermissionRule.resource_id == CatalogRoutine.schema_id,
+                        ),
+                    ),
+                )
+            )
+            routine_query = routine_query.where(and_(allow_routine, not_(deny_routine)))
 
         routine_res = await db.execute(routine_query)
         routine_rows = routine_res.all()
@@ -1221,6 +1407,16 @@ async def get_table_change_logs(
     """
     Returns the complete chronological log of schema and curation changes for a table.
     """
+    rbac_filter = build_table_rbac_filter(user_ctx, PermissionAction.VIEW_METADATA)
+    allowed = (
+        await db.execute(rbac_filter(select(CatalogTable.id).where(CatalogTable.id == table_id)))
+    ).scalar_one_or_none()
+    if allowed is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Table {table_id} not found or access denied",
+        )
+
     stmt = (
         select(SchemaChangeLog, User.username)
         .outerjoin(User, User.id == SchemaChangeLog.actor_id)

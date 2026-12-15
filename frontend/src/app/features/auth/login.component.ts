@@ -8,6 +8,7 @@ import {
 import { FormsModule } from "@angular/forms";
 import { Router } from "@angular/router";
 import { AuthService } from "../../core/auth/auth.service";
+import { environment } from "../../../environments/environment";
 
 @Component({
   selector: "app-login",
@@ -101,46 +102,48 @@ import { AuthService } from "../../core/auth/auth.service";
           </button>
         </form>
 
-        <!-- Divider -->
-        <div class="divider">
-          <span>یا ورود سریع آزمایشی (Demo Access)</span>
-        </div>
+        @if (showDemoAccess) {
+          <!-- Divider -->
+          <div class="divider">
+            <span>یا ورود سریع آزمایشی (Demo Access)</span>
+          </div>
 
-        <!-- 3 One-Click Demo Login Buttons -->
-        <div class="demo-buttons-grid">
-          <button
-            type="button"
-            class="btn-demo demo-admin"
-            (click)="loginWithDemo('admin', 'Admin#2026')"
-            [disabled]="isLoading()"
-          >
-            <div class="demo-role-badge">SuperAdmin</div>
-            <div class="demo-title">ورود به عنوان مدیر ارشد</div>
-            <div class="demo-desc mono-font">admin / Admin#2026</div>
-          </button>
+          <!-- 3 One-Click Demo Login Buttons -->
+          <div class="demo-buttons-grid">
+            <button
+              type="button"
+              class="btn-demo demo-admin"
+              (click)="loginWithDemo('admin', 'Admin#2026')"
+              [disabled]="isLoading()"
+            >
+              <div class="demo-role-badge">SuperAdmin</div>
+              <div class="demo-title">ورود به عنوان مدیر ارشد</div>
+              <div class="demo-desc mono-font">admin / Admin#2026</div>
+            </button>
 
-          <button
-            type="button"
-            class="btn-demo demo-steward"
-            (click)="loginWithDemo('steward', 'Steward#2026')"
-            [disabled]="isLoading()"
-          >
-            <div class="demo-role-badge">Data Steward</div>
-            <div class="demo-title">ورود به عنوان راهبر داده</div>
-            <div class="demo-desc mono-font">steward / Steward#2026</div>
-          </button>
+            <button
+              type="button"
+              class="btn-demo demo-steward"
+              (click)="loginWithDemo('steward', 'Steward#2026')"
+              [disabled]="isLoading()"
+            >
+              <div class="demo-role-badge">Data Steward</div>
+              <div class="demo-title">ورود به عنوان راهبر داده</div>
+              <div class="demo-desc mono-font">steward / Steward#2026</div>
+            </button>
 
-          <button
-            type="button"
-            class="btn-demo demo-analyst"
-            (click)="loginWithDemo('analyst', 'Analyst#2026')"
-            [disabled]="isLoading()"
-          >
-            <div class="demo-role-badge">Data Analyst</div>
-            <div class="demo-title">ورود به عنوان تحلیلگر داده</div>
-            <div class="demo-desc mono-font">analyst / Analyst#2026</div>
-          </button>
-        </div>
+            <button
+              type="button"
+              class="btn-demo demo-analyst"
+              (click)="loginWithDemo('analyst', 'Analyst#2026')"
+              [disabled]="isLoading()"
+            >
+              <div class="demo-role-badge">Data Analyst</div>
+              <div class="demo-title">ورود به عنوان تحلیلگر داده</div>
+              <div class="demo-desc mono-font">analyst / Analyst#2026</div>
+            </button>
+          </div>
+        }
 
         <!-- Footer -->
         <div class="login-footer">
@@ -343,12 +346,17 @@ export class LoginComponent {
   readonly isLoading = signal<boolean>(false);
   readonly errorMessage = signal<string | null>(null);
 
+  get showDemoAccess(): boolean {
+    return !environment.production;
+  }
+
   onLogin(): void {
     if (!this.username || !this.password) return;
     this.executeAuth(this.username, this.password);
   }
 
   loginWithDemo(u: string, p: string): void {
+    if (!this.showDemoAccess) return;
     this.username = u;
     this.password = p;
     this.executeAuth(u, p);

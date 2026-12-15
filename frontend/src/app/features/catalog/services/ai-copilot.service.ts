@@ -15,13 +15,25 @@ export interface AiIndexResponse {
   total: number;
 }
 
-export interface AiAskSource {
+export interface TableAiSource {
+  source_type?: 'TABLE';
   table_id: string;
   database_name: string;
   schema_name: string;
   table_name: string;
   relevance_score: number;
 }
+
+export interface DocumentAiSource {
+  source_type: 'DOCUMENT';
+  document_id: string;
+  document_title: string;
+  filename: string;
+  page_number?: number | null;
+  relevance_score: number;
+}
+
+export type AiAskSource = TableAiSource | DocumentAiSource;
 
 export interface AiAskResponse {
   answer: string;

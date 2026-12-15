@@ -80,4 +80,46 @@ describe('UserManagementService', () => {
     expect(req.request.method).toBe('GET');
     req.flush([]);
   });
+
+  it('should consume paginated { items, next_cursor, has_more } for physical and category trees with lazy expansion params', () => {
+    service.getPhysicalTree({ parent_id: 'conn-1', node_type: 'schema', cursor: 'c1', limit: 25 }).subscribe((res) => {
+      expect(res.items.length).toBe(1);
+      expect(res.has_more).toBe(true);
+      expect(res.next_cursor).toBe('c2');
+    });
+
+    const physReq = httpMock.expectOne(
+      (r) =>
+        r.url === '/api/v1/tables/tree/physical' &&
+        r.params.get('parent_id') === 'conn-1' &&
+        r.params.get('node_type') === 'schema' &&
+        r.params.get('cursor') === 'c1' &&
+        r.params.get('limit') === '25'
+    );
+    expect(physReq.request.method).toBe('GET');
+    physReq.flush({
+      items: [{ id: 'sch-1', node_type: 'schema', name: 'public', parent_id: 'conn-1', has_children: true, child_count: 3, metadata: {} }],
+      next_cursor: 'c2',
+      has_more: true,
+    });
+
+    service.getCategoryTree({ parent_id: 'cat-1', node_type: 'category' }).subscribe((res) => {
+      expect(res.items.length).toBe(1);
+      expect(res.has_more).toBe(false);
+      expect(res.next_cursor).toBeNull();
+    });
+
+    const catReq = httpMock.expectOne(
+      (r) =>
+        r.url === '/api/v1/categories/tree' &&
+        r.params.get('parent_id') === 'cat-1' &&
+        r.params.get('node_type') === 'category'
+    );
+    expect(catReq.request.method).toBe('GET');
+    catReq.flush({
+      items: [{ id: 'cat-2', node_type: 'category', name: 'Sub', parent_id: 'cat-1', has_children: false, child_count: 0, metadata: {} }],
+      next_cursor: null,
+      has_more: false,
+    });
+  });
 });

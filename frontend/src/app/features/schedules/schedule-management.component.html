@@ -2,7 +2,7 @@
   <!-- Toast Notification -->
   @if (toastMessage()) {
     <div class="alert" [ngClass]="toastType() === 'success' ? 'alert-success' : 'alert-danger'">
-      <span class="alert-icon">{{ toastType() === 'success' ? '✓' : '⚠' }}</span>
+      <span class="alert-icon"><i [class]="toastType() === 'success' ? 'pi pi-check' : 'pi pi-exclamation-triangle'"></i></span>
       <span class="alert-text">{{ toastMessage() }}</span>
       <button type="button" class="alert-close" (click)="closeToast()">×</button>
     </div>
@@ -12,7 +12,7 @@
   <header class="page-header">
     <div class="header-titles">
       <h1 class="page-title">
-        <span class="title-icon">⏱️</span>
+        <span class="title-icon"><i class="pi pi-clock"></i></span>
         زمان‌بندی بروزرسانی کاتالوگ داده
       </h1>
       <p class="page-subtitle">
@@ -162,7 +162,7 @@
             [ngClass]="isUncat ? 'pi-inbox text-warning' : (isCategoryExpanded(node) ? 'pi-folder-open text-primary' : 'pi-folder text-primary')"
           ></i>
           <span class="category-name" [title]="node.description || node.name">{{ node.name }}</span>
-          <span class="category-count-badge">{{ node.connections.length }}</span>
+          <span class="category-count-badge">{{ node.totalDatabasesCount }}</span>
         </div>
 
         @if (isCategoryExpanded(node)) {
@@ -239,7 +239,7 @@
 
       @if (!selectedDatabase() && selectedConnectionIds().size === 0) {
         <div class="empty-selection card">
-          <div class="empty-icon">👈</div>
+          <div class="empty-icon"><i class="pi pi-arrow-left"></i></div>
           <h3>هیچ پایگاه داده‌ای انتخاب نشده است</h3>
           <p>برای مشاهده و تنظیم برنامه زمان‌بندی همگام‌سازی، لطفاً یک پایگاه داده را از ساختار درختی انتخاب کنید.</p>
         </div>
@@ -266,7 +266,7 @@
                   <span class="spinner-small"></span>
                   در حال استخراج متاداده...
                 } @else {
-                  <span>⚡</span>
+                  <span><i class="pi pi-bolt"></i></span>
                   اجرای فوری همگام‌سازی (Sync Now)
                 }
               </button>
@@ -372,7 +372,7 @@
           <!-- Human Readable Preview -->
           <div class="cron-preview-box">
             <div class="preview-header">
-              <span class="preview-icon">🕒</span>
+              <span class="preview-icon"><i class="pi pi-clock"></i></span>
               <span class="preview-label">تفسیر زمان‌بندی به زبان ساده:</span>
             </div>
             <div class="preview-text">
@@ -393,7 +393,7 @@
                   <span class="spinner-small"></span>
                   در حال اعمال گروهی...
                 } @else {
-                  <span>⚡</span>
+                  <span><i class="pi pi-bolt"></i></span>
                   ذخیره زمان‌بندی گروهی ({{ selectedConnectionIds().size }} پایگاه داده)
                 }
               </button>
@@ -408,7 +408,7 @@
                   <span class="spinner-small"></span>
                   در حال ذخیره تغییرات...
                 } @else {
-                  <span>💾</span>
+                  <span><i class="pi pi-save"></i></span>
                   ذخیره تنظیمات زمان‌بندی
                 }
               </button>

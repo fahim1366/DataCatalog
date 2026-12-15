@@ -149,6 +149,8 @@ export interface PhysicalDatabaseNode {
   owner?: string | null;
   collation?: string | null;
   is_active?: boolean;
+  has_children?: boolean;
+  child_count?: number;
   schemas: PhysicalSchemaNode[];
 }
 
@@ -192,6 +194,8 @@ export interface CategoryTreeNode {
   assigned_tables_count?: number;
   assigned_databases_count?: number;
   children_count?: number;
+  has_children?: boolean;
+  child_count?: number;
   tables: {
     id: string;
     name: string;
@@ -207,6 +211,63 @@ export interface CategoryTreeNode {
     database_name?: string;
   }[];
   children: CategoryTreeNode[];
+}
+
+export interface TreeNodeItem {
+  id: string;
+  node_type: string;
+  name: string;
+  parent_id?: string | null;
+  has_children: boolean;
+  child_count: number;
+  metadata: Record<string, any>;
+}
+
+export interface PaginatedTreeResponse {
+  items: TreeNodeItem[];
+  next_cursor: string | null;
+  has_more: boolean;
+}
+
+export function mapTreeItemsToCategoryNodes(items: TreeNodeItem[] = []): CategoryTreeNode[] {
+  return items.map((item) => ({
+    id: item.id,
+    name: item.name,
+    description: item.metadata?.['description'] ?? null,
+    parent_id: item.parent_id ?? null,
+    status: item.metadata?.['status'] ?? 'ACTIVE',
+    assigned_tables_count: item.metadata?.['assigned_tables_count'] ?? 0,
+    assigned_databases_count: item.metadata?.['assigned_databases_count'] ?? 0,
+    children_count: item.metadata?.['subcategories_count'] ?? item.child_count ?? 0,
+    has_children: Boolean(item.has_children),
+    child_count: item.child_count ?? 0,
+    tables: [],
+    databases: [],
+    children: [],
+  }));
+}
+
+export function unwrapCategoryTreeResponse(
+  res: PaginatedTreeResponse | CategoryTreeNode[] | null | undefined
+): CategoryTreeNode[] {
+  if (!res) return [];
+  if (Array.isArray(res)) return res;
+  return mapTreeItemsToCategoryNodes(res.items || []);
+}
+
+export interface AiJobAcceptedResponse {
+  job_id: string;
+  table_id: string;
+  status: string;
+  status_url: string;
+}
+
+export interface AiJobStatusResponse {
+  job_id: string;
+  status: string;
+  progress_current: number;
+  progress_total: number;
+  error_message?: string | null;
 }
 
 export interface ChangeLogItem {

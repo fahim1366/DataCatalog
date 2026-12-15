@@ -5,14 +5,14 @@
       <div class="modal-header">
         <div class="header-titles">
           <div class="diag-dialog-title">
-            <span class="header-icon">⚖️</span>
+            <span class="header-icon"><i class="pi pi-sliders-h"></i></span>
             <h3>حل تعارض و یکپارچه‌سازی توضیحات (Drift Resolution)</h3>
           </div>
           <span class="table-name-badge mono-font"
             >جدول: {{ driftData()?.table_name }}</span
           >
         </div>
-        <button class="btn-close" (click)="close()" aria-label="بستن">✕</button>
+        <button class="btn-close" (click)="close()" aria-label="بستن"><i class="pi pi-times"></i></button>
       </div>
 
       <!-- Modal Body -->
@@ -24,7 +24,7 @@
           </div>
         } @else if (errorMessage()) {
           <div class="error-banner">
-            <span class="error-icon">⚠️</span>
+            <span class="error-icon"><i class="pi pi-exclamation-triangle"></i></span>
             <span>{{ errorMessage() }}</span>
           </div>
         } @else if (driftData(); as drift) {
@@ -181,7 +181,7 @@
                   @if (col.drift_detected) {
                     <div class="col-drift-item">
                       <div class="col-name mono-font">
-                        📌 ستون: {{ col.column_name }}
+                        <i class="pi pi-bookmark"></i> ستون: {{ col.column_name }}
                       </div>
                       <div class="col-diff-row">
                         <div class="col-diff-col">

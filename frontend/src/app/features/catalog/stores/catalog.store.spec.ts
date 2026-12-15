@@ -220,4 +220,165 @@ describe('CatalogStore (T016: Signal Store for Metadata Discovery)', () => {
     await expect(p).rejects.toBeTruthy();
     expect(store.isLoading()).toBe(false);
   });
+
+  it('should consume paginated { items, next_cursor, has_more } from /api/v1/tables/tree/physical and support lazy child loading', async () => {
+    const p = store.getPhysicalTree();
+    const req = httpTesting.expectOne('/api/v1/tables/tree/physical');
+    expect(req.request.method).toBe('GET');
+    req.flush({
+      items: [
+        {
+          id: 'conn-1',
+          node_type: 'connection',
+          name: 'Prod PG',
+          parent_id: null,
+          has_children: true,
+          child_count: 2,
+          metadata: {
+            database_name: 'prod_db',
+            engine_type: 'POSTGRESQL',
+            host: '10.0.0.1',
+            port: 5432,
+            owner: 'dba',
+            is_active: true,
+          },
+        },
+      ],
+      next_cursor: 'cur-1',
+      has_more: true,
+    });
+
+    const nodes = await p;
+    expect(nodes.length).toBe(1);
+    expect(nodes[0].id).toBe('conn-1');
+    expect(nodes[0].database_name).toBe('prod_db');
+    expect(nodes[0].has_children).toBe(true);
+    expect(store.physicalTreeHasMore()).toBe(true);
+    expect(store.physicalTreeNextCursor()).toBe('cur-1');
+
+    const childPromise = store.getPhysicalTreeChildren('conn-1', 'schema');
+    const childReq = httpTesting.expectOne(
+      '/api/v1/tables/tree/physical?parent_id=conn-1&node_type=schema'
+    );
+    expect(childReq.request.method).toBe('GET');
+    childReq.flush({
+      items: [
+        {
+          id: 'sch-1',
+          node_type: 'schema',
+          name: 'public',
+          parent_id: 'conn-1',
+          has_children: true,
+          child_count: 5,
+          metadata: {},
+        },
+      ],
+      next_cursor: null,
+      has_more: false,
+    });
+    const childPage = await childPromise;
+    expect(childPage.items.length).toBe(1);
+    expect(childPage.items[0].name).toBe('public');
+  });
+
+  it('should consume paginated { items, next_cursor, has_more } from /api/v1/categories/tree and support lazy child loading', async () => {
+    const p = store.getCategoryTree();
+    const req = httpTesting.expectOne('/api/v1/categories/tree');
+    expect(req.request.method).toBe('GET');
+    req.flush({
+      items: [
+        {
+          id: 'cat-1',
+          node_type: 'category',
+          name: 'Finance',
+          parent_id: null,
+          has_children: true,
+          child_count: 1,
+          metadata: { status: 'ACTIVE', description: 'Financial data', assigned_tables_count: 3 },
+        },
+      ],
+      next_cursor: null,
+      has_more: false,
+    });
+
+    const cats = await p;
+    expect(cats.length).toBe(1);
+    expect(cats[0].id).toBe('cat-1');
+    expect(cats[0].has_children).toBe(true);
+
+    const childPromise = store.getCategoryTreeChildren('cat-1', 'category');
+    const childReq = httpTesting.expectOne(
+      '/api/v1/categories/tree?parent_id=cat-1&node_type=category'
+    );
+    childReq.flush({
+      items: [
+        {
+          id: 'cat-2',
+          node_type: 'category',
+          name: 'Accounting',
+          parent_id: 'cat-1',
+          has_children: false,
+          child_count: 0,
+          metadata: { status: 'ACTIVE' },
+        },
+      ],
+      next_cursor: null,
+      has_more: false,
+    });
+    const childPage = await childPromise;
+    expect(childPage.items[0].name).toBe('Accounting');
+  });
+
+  it('should handle 202 Accepted in generateAiDescriptions(), poll status_url until COMPLETED, and refresh getTableDetails()', async () => {
+    const tableId = 'tbl-ai-1';
+    const promise = store.generateAiDescriptions(tableId, 0);
+
+    const postReq = httpTesting.expectOne(`/api/v1/tables/${tableId}/generate-ai-descriptions`);
+    expect(postReq.request.method).toBe('POST');
+    postReq.flush(
+      {
+        job_id: 'job-123',
+        table_id: tableId,
+        status: 'PENDING',
+        status_url: '/api/v1/ai/jobs/job-123/status',
+      },
+      { status: 202, statusText: 'Accepted' }
+    );
+
+    await Promise.resolve();
+    await Promise.resolve();
+    const poll1 = httpTesting.expectOne('/api/v1/ai/jobs/job-123/status');
+    poll1.flush({
+      job_id: 'job-123',
+      status: 'RUNNING',
+      progress_current: 1,
+      progress_total: 2,
+      error_message: null,
+    });
+
+    await new Promise((r) => setTimeout(r, 10));
+    const poll2 = httpTesting.expectOne('/api/v1/ai/jobs/job-123/status');
+    poll2.flush({
+      job_id: 'job-123',
+      status: 'COMPLETED',
+      progress_current: 2,
+      progress_total: 2,
+      error_message: null,
+    });
+
+    await Promise.resolve();
+    await Promise.resolve();
+    const detailReq = httpTesting.expectOne(`/api/v1/tables/${tableId}`);
+    expect(detailReq.request.method).toBe('GET');
+    detailReq.flush({
+      id: tableId,
+      name: 'orders',
+      ai_suggested_description: 'جدول سفارشات',
+      columns: [],
+    });
+
+    const detail = await promise;
+    expect(detail.id).toBe(tableId);
+    expect(detail.ai_suggested_description).toBe('جدول سفارشات');
+  });
 });

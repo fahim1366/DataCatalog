@@ -9,7 +9,7 @@
           (click)="isSidebarExpanded.set(!isSidebarExpanded())"
           title="تغییر وضعیت نوار کناری"
         >
-          {{ isSidebarExpanded() ? '◀' : '▶' }}
+          <i [class]="isSidebarExpanded() ? 'pi pi-chevron-left' : 'pi pi-chevron-right'"></i>
         </button>
       </div>
 
@@ -382,45 +382,6 @@
         </div>
       </div>
 
-      <!-- Persistent Description Policy Selector -->
-      <div class="policy-selector-strip">
-        <div class="policy-label-group">
-          <span class="policy-icon"><i class="pi pi-file"></i></span>
-          <span class="policy-label">سیاست نمایش توضیحات:</span>
-        </div>
-        <div class="policy-radio-group" role="radiogroup" aria-label="سیاست نمایش توضیحات">
-          <label class="policy-radio-label" [class.selected]="descPolicy() === 'APPROVED_FIRST'">
-            <input
-              type="radio"
-              name="descPolicy"
-              value="APPROVED_FIRST"
-              [checked]="descPolicy() === 'APPROVED_FIRST'"
-              (change)="setDescPolicy('APPROVED_FIRST')"
-            />
-            <span>اولویت با توضیحات مصوب</span>
-          </label>
-          <label class="policy-radio-label" [class.selected]="descPolicy() === 'SOURCE_FIRST'">
-            <input
-              type="radio"
-              name="descPolicy"
-              value="SOURCE_FIRST"
-              [checked]="descPolicy() === 'SOURCE_FIRST'"
-              (change)="setDescPolicy('SOURCE_FIRST')"
-            />
-            <span>اولویت با توضیحات مبدأ</span>
-          </label>
-          <label class="policy-radio-label" [class.selected]="descPolicy() === 'BOTH'">
-            <input
-              type="radio"
-              name="descPolicy"
-              value="BOTH"
-              [checked]="descPolicy() === 'BOTH'"
-              (change)="setDescPolicy('BOTH')"
-            />
-            <span>نمایش ترکیبی (هر دو)</span>
-          </label>
-        </div>
-      </div>
     </header>
 
     <!-- Interactive Scope Breadcrumb & 4-Card KPI Strip -->
@@ -588,6 +549,9 @@
           </div>
         } @else {
           <div class="table-responsive">
+            <div class="table-count-status" style="padding: 6px 12px; font-size: 0.82rem; color: #64748b;">
+              نمایش {{ store.searchHits().length }} از {{ objectCounts().tables }}
+            </div>
             <!-- Table Column Headers -->
             <div class="table-header-row">
               <div class="col-checkbox">
@@ -604,7 +568,11 @@
             </div>
 
             <!-- Virtual Scroll Viewport -->
-            <cdk-virtual-scroll-viewport itemSize="68" class="viewport">
+            <cdk-virtual-scroll-viewport
+              itemSize="68"
+              class="viewport"
+              (scrolledIndexChange)="onTableScroll($event)"
+            >
             <div
               *cdkVirtualFor="let hit of store.searchHits(); trackBy: trackByHitId"
               class="table-row"
@@ -952,21 +920,7 @@
   <aside class="inspector-drawer">
     <div class="inspector-header">
       <div class="inspector-title-box">
-        <div class="inspector-badge-row">
-          <span class="badge badge-internal">شناسنامه متادیتا</span>
-          @if (selectedTable()?.description_source) {
-            <span class="badge" [ngClass]="'source-' + selectedTable()!.description_source">
-              منبع شرح: {{ selectedTable()!.description_source === 'AI_APPROVED' ? 'تایید هوش مصنوعی' : selectedTable()!.description_source === 'ADMIN_MANUAL' ? 'ثبت دستی' : 'دیتابیس مبدا' }}
-            </span>
-          }
-          @if (selectedTable()?.curated_by_username) {
-            <span class="curator-badge">
-              ویراستار: {{ selectedTable()!.curated_by_username }}
-            </span>
-          }
-        </div>
         <h2 class="inspector-title mono-font">{{ selectedTable()?.name || 'در حال بارگذاری...' }}</h2>
-        <span class="text-muted mono-font">{{ selectedTable()?.database_name }} / {{ selectedTable()?.schema_name }}</span>
       </div>
       <button class="btn-close" (click)="closeInspector()" aria-label="بستن"><i class="pi pi-times"></i></button>
     </div>
@@ -1039,6 +993,14 @@
               </span>
             </div>
             <div class="columns-ai-toolbar-actions" *hasPermission="'EDIT_DESCRIPTION'">
+              <label class="ai-kb-toggle" style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; margin-left: 10px; cursor: pointer;">
+                <input
+                  type="checkbox"
+                  [checked]="useKnowledgeDocs()"
+                  (change)="useKnowledgeDocs.set($any($event.target).checked)"
+                />
+                <span>استفاده از اسناد پروژه در تولید توضیحات هوشمند</span>
+              </label>
               <button
                 type="button"
                 class="btn btn-sm btn-primary ai-generate-btn"
@@ -1083,9 +1045,9 @@
                 </tr>
               </thead>
               <tbody>
-                @for (col of selectedTable()!.columns; track col.id) {
+                @for (col of sortedTableColumns(); track col.id; let idx = $index) {
                   <tr>
-                    <td class="text-muted">{{ col.ordinal_position }}</td>
+                    <td class="text-muted">{{ idx + 1 }}</td>
                     <td class="mono-font fw-bold col-name-cell">
                       {{ col.name }}
                       @if (col.is_primary_key) {
@@ -1216,6 +1178,14 @@
         @if (activeInspectorTab() === 'metadata') {
           <div class="metadata-tab-content">
             <div class="ai-copilot-toolbar" *hasPermission="'EDIT_DESCRIPTION'">
+              <label class="ai-kb-toggle" style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; margin-left: 10px; cursor: pointer;">
+                <input
+                  type="checkbox"
+                  [checked]="useKnowledgeDocs()"
+                  (change)="useKnowledgeDocs.set($any($event.target).checked)"
+                />
+                <span>استفاده از اسناد پروژه در تولید توضیحات هوشمند</span>
+              </label>
               <button
                 type="button"
                 class="btn btn-sm btn-primary ai-generate-btn"

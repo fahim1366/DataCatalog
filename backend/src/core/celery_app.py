@@ -32,6 +32,7 @@ task_routes = {
     "backend.src.services.workers.tasks.execute_metadata_sync_task": {"queue": QUEUE_BULK},
     "backend.src.services.workers.tasks.test_connection_task": {"queue": QUEUE_FAST},
     "backend.src.services.workers.tasks.manual_metadata_sync_task": {"queue": QUEUE_PRIORITY},
+    "backend.src.services.workers.tasks.index_knowledge_document_task": {"queue": QUEUE_BULK},
 }
 
 celery_app.conf.update(

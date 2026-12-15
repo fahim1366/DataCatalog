@@ -370,4 +370,50 @@ describe('TaxonomyManagementComponent', () => {
     component.unassignTableFromCurrentCategory(mockAssignments[0]);
     expect(categoryServiceMock.unassignTable).toHaveBeenCalledWith(category.id, 'tbl-1');
   });
+
+  it('should mark nodes with has_children=true as non-leaf and lazy-load children on expand', () => {
+    categoryServiceMock.getCategoryTreePage = vi.fn().mockReturnValue(
+      of({
+        items: [
+          {
+            id: 'cat-lazy-child',
+            node_type: 'category',
+            name: 'زیردسته تنبل',
+            parent_id: 'cat-lazy-root',
+            has_children: false,
+            child_count: 0,
+            metadata: { status: 'ACTIVE', assigned_tables_count: 2 },
+          },
+        ],
+        next_cursor: null,
+        has_more: false,
+      })
+    );
+
+    component.rawCategoryTree.set([
+      {
+        id: 'cat-lazy-root',
+        name: 'دسته ریشه',
+        status: 'ACTIVE',
+        has_children: true,
+        child_count: 1,
+        children_count: 1,
+        assigned_tables_count: 0,
+        tables: [],
+        children: [],
+      },
+    ]);
+
+    const nodes = component.treeNodes();
+    expect(nodes[0].leaf).toBe(false);
+
+    component.onNodeToggle({ node: { key: 'cat-lazy-root', expanded: true } });
+
+    expect(categoryServiceMock.getCategoryTreePage).toHaveBeenCalledWith({
+      parent_id: 'cat-lazy-root',
+      node_type: 'category',
+    });
+    expect(component.rawCategoryTree()[0].children.length).toBe(1);
+    expect(component.rawCategoryTree()[0].children[0].id).toBe('cat-lazy-child');
+  });
 });

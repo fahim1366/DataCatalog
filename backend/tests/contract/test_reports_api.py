@@ -588,3 +588,74 @@ async def test_reports_exclude_low_row_tables(
     finally:
         app.dependency_overrides.pop(get_db_session, None)
 
+
+@pytest.mark.asyncio
+async def test_reports_preview_exclude_low_row_tables(
+    test_db_session: AsyncSession,
+    report_api_auth_data: dict,
+):
+    """Focused test for GET /api/v1/reports/preview?exclude_low_row_tables=true."""
+    from backend.src.models.connections import DatabaseConnection, DatabaseEngine
+    from backend.src.models.catalog import DatabaseSchema, CatalogTable, TableType, LifecycleStatus
+
+    suffix = uuid.uuid4().hex[:8]
+    conn = DatabaseConnection(
+        id=uuid.uuid4(),
+        name=f"rep_prev_db_{suffix}",
+        database_name=f"rep_prev_db_{suffix}",
+        engine_type=DatabaseEngine.POSTGRESQL,
+        host="localhost",
+        port=5432,
+        owner="owner@corp.internal",
+        encrypted_dek=b"k" * 32,
+        encrypted_credentials=b"c" * 64,
+        is_active=True,
+    )
+    test_db_session.add(conn)
+    await test_db_session.flush()
+
+    schema = DatabaseSchema(
+        id=uuid.uuid4(),
+        connection_id=conn.id,
+        name=f"rep_prev_schema_{suffix}",
+        status=LifecycleStatus.ACTIVE,
+    )
+    test_db_session.add(schema)
+    await test_db_session.flush()
+
+    tbl_high = CatalogTable(
+        id=uuid.uuid4(),
+        schema_id=schema.id,
+        name=f"prev_high_{suffix}",
+        table_type=TableType.TABLE,
+        row_count_estimate=100,
+        status=LifecycleStatus.ACTIVE,
+    )
+    tbl_low = CatalogTable(
+        id=uuid.uuid4(),
+        schema_id=schema.id,
+        name=f"prev_low_{suffix}",
+        table_type=TableType.TABLE,
+        row_count_estimate=3,
+        status=LifecycleStatus.ACTIVE,
+    )
+    test_db_session.add_all([tbl_high, tbl_low])
+    await test_db_session.flush()
+
+    async def override_db():
+        yield test_db_session
+
+    app.dependency_overrides[get_db_session] = override_db
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            resp = await client.get(
+                f"/api/v1/reports/preview?connection_ids={conn.id}&exclude_low_row_tables=true",
+                headers=report_api_auth_data["exec_headers"],
+            )
+            assert resp.status_code == 200
+            names = [t["table_name"] for t in resp.json()]
+            assert f"prev_high_{suffix}" in names
+            assert f"prev_low_{suffix}" not in names
+    finally:
+        app.dependency_overrides.pop(get_db_session, None)
+

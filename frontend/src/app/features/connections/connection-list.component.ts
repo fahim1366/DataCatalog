@@ -19,7 +19,7 @@ import {
   ConnectionTestResult,
   DatabaseConnection,
 } from './models/connection.models';
-import { CategoryTreeNode } from '../catalog/models/catalog.models';
+import { CategoryTreeNode, unwrapCategoryTreeResponse } from '../catalog/models/catalog.models';
 
 export interface CategoryTreeItem {
   node: CategoryTreeNode;
@@ -106,7 +106,10 @@ export class ConnectionListComponent implements OnInit {
 
     const traverse = (nodes: CategoryTreeNode[], level: number) => {
       for (const node of nodes) {
-        const isLeaf = !node.children || node.children.length === 0;
+        const hasMoreChildren = Boolean(
+          node.has_children || (node.children && node.children.length > 0) || (node.children_count ?? 0) > 0
+        );
+        const isLeaf = !hasMoreChildren;
         const dbCount = counts[node.id] || 0;
 
         if (term) {
@@ -276,15 +279,60 @@ export class ConnectionListComponent implements OnInit {
   }
 
   toggleExpandCategory(categoryId: string): void {
+    let isExpanding = false;
     this.expandedCategoryIds.update((prev) => {
       const next = new Set(prev);
       if (next.has(categoryId)) {
         next.delete(categoryId);
       } else {
         next.add(categoryId);
+        isExpanding = true;
       }
       return next;
     });
+
+    if (isExpanding) {
+      this.lazyLoadCategoryChildren(categoryId);
+    }
+  }
+
+  private lazyLoadCategoryChildren(parentId: string): void {
+    const findNode = (nodes: CategoryTreeNode[]): CategoryTreeNode | null => {
+      for (const n of nodes) {
+        if (n.id === parentId) return n;
+        if (n.children && n.children.length > 0) {
+          const found = findNode(n.children);
+          if (found) return found;
+        }
+      }
+      return null;
+    };
+
+    const target = findNode(this.categoryTree());
+    if (!target) return;
+    const hasMore = Boolean(target.has_children || (target.children_count ?? 0) > 0);
+    if (!hasMore || (target.children && target.children.length > 0)) return;
+    if (typeof this.connectionService.getCategoryTreePage !== 'function') return;
+
+    this.connectionService
+      .getCategoryTreePage({ parent_id: parentId, node_type: 'category' })
+      .subscribe({
+        next: (res) => {
+          const children = unwrapCategoryTreeResponse(res);
+          const attach = (nodes: CategoryTreeNode[]): CategoryTreeNode[] =>
+            nodes.map((n) => {
+              if (n.id === parentId) {
+                return { ...n, children, children_count: children.length, has_children: children.length > 0 };
+              }
+              if (n.children && n.children.length > 0) {
+                return { ...n, children: attach(n.children) };
+              }
+              return n;
+            });
+          this.categoryTree.update((tree) => attach(tree));
+        },
+        error: () => {},
+      });
   }
 
   selectCategory(node: CategoryTreeNode | null): void {

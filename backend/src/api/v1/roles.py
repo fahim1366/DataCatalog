@@ -14,8 +14,7 @@ from sqlalchemy.orm import selectinload
 
 from backend.src.api.dependencies.rbac import (
     UserContext,
-    get_current_user,
-    user_rule_matches,
+    require_permission,
 )
 from backend.src.core.database import get_db_session
 from backend.src.models.identity import GroupRole, Role, User, UserGroup, UserRole
@@ -82,42 +81,13 @@ class RoleUserItem(BaseModel):
     group_name: Optional[str] = None
 
 
-async def require_manage_roles(
-    user_ctx: UserContext = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db_session),
-) -> UserContext:
-    if user_ctx.is_superadmin:
-        return user_ctx
-    deny_stmt = select(1).where(
-        user_rule_matches(user_ctx),
-        PermissionRule.action == PermissionAction.MANAGE_ROLES,
-        PermissionRule.effect == PermissionEffect.DENY,
-    )
-    if (await db.execute(deny_stmt)).scalar_one_or_none() is not None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden: Access to manage roles is explicitly denied.",
-        )
-    allow_stmt = select(1).where(
-        user_rule_matches(user_ctx),
-        PermissionRule.action == PermissionAction.MANAGE_ROLES,
-        PermissionRule.effect == PermissionEffect.ALLOW,
-    )
-    if (await db.execute(allow_stmt)).scalar_one_or_none() is None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden: User lacks MANAGE_ROLES permission.",
-        )
-    return user_ctx
-
-
 @router.get(
     "/permissions-registry",
     response_model=List[Dict[str, Any]],
     summary="Get registry of available system permissions grouped by module",
 )
 async def get_permissions_registry(
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_ROLES)),
 ) -> List[Dict[str, Any]]:
     """Returns all available system permissions categorized by functional module."""
     return [
@@ -218,7 +188,7 @@ async def list_roles(
     page: Optional[int] = Query(None, ge=1, description="Page number"),
     page_size: int = Query(10, ge=1, le=100, description="Items per page"),
     search: Optional[str] = Query(None, description="Search role by name or description"),
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_ROLES)),
     db: AsyncSession = Depends(get_db_session),
 ) -> Union[PaginatedRoleResponse, List[RoleResponse]]:
     """Lists all roles with count of assigned users."""
@@ -282,7 +252,7 @@ async def list_roles(
 @router.post("", response_model=RoleResponse, status_code=status.HTTP_201_CREATED, summary="Create custom role")
 async def create_role(
     payload: RoleCreateRequest,
-    user_ctx: UserContext = Depends(require_manage_roles),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_ROLES)),
     db: AsyncSession = Depends(get_db_session),
 ) -> RoleResponse:
     # Check unique name
@@ -323,7 +293,7 @@ async def create_role(
 @router.get("/{role_id}", response_model=RoleResponse, summary="Get role details")
 async def get_role(
     role_id: uuid.UUID,
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_ROLES)),
     db: AsyncSession = Depends(get_db_session),
 ) -> RoleResponse:
     role = await db.get(Role, role_id)
@@ -347,7 +317,7 @@ async def get_role(
 async def update_role(
     role_id: uuid.UUID,
     payload: RoleUpdateRequest,
-    user_ctx: UserContext = Depends(require_manage_roles),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_ROLES)),
     db: AsyncSession = Depends(get_db_session),
 ) -> RoleResponse:
     role = await db.get(Role, role_id)
@@ -386,7 +356,7 @@ async def update_role(
 @router.delete("/{role_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete custom role")
 async def delete_role(
     role_id: uuid.UUID,
-    user_ctx: UserContext = Depends(require_manage_roles),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_ROLES)),
     db: AsyncSession = Depends(get_db_session),
 ) -> None:
     role = await db.get(Role, role_id)
@@ -422,7 +392,7 @@ async def delete_role(
 @router.get("/{role_id}/users", response_model=List[RoleUserItem], summary="Get users assigned to a role")
 async def get_role_users(
     role_id: uuid.UUID,
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_ROLES)),
     db: AsyncSession = Depends(get_db_session),
 ) -> List[RoleUserItem]:
     role = await db.get(Role, role_id)
@@ -478,7 +448,7 @@ async def get_role_users(
 @router.get("/{role_id}/permissions", response_model=List[dict], summary="Get permissions granted to role")
 async def get_role_permission_rules(
     role_id: uuid.UUID,
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_ROLES)),
     db: AsyncSession = Depends(get_db_session),
 ) -> List[dict]:
     role = await db.get(Role, role_id)
@@ -505,7 +475,7 @@ async def get_role_permission_rules(
 async def update_role_permissions(
     role_id: uuid.UUID,
     payload: RolePermissionsUpdateRequest,
-    user_ctx: UserContext = Depends(require_manage_roles),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_ROLES)),
     db: AsyncSession = Depends(get_db_session),
 ) -> List[dict]:
     role = await db.get(Role, role_id)

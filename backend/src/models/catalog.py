@@ -150,7 +150,7 @@ class CatalogTable(Base):
     effective_description: Mapped[Optional[str]] = mapped_column(
         Text,
         Computed(
-            "COALESCE(NULLIF(source_description, ''), approved_description)",
+            "COALESCE(NULLIF(approved_description, ''), NULLIF(source_description, ''), NULLIF(ai_suggested_description, ''))",
             persisted=True,
         ),
         nullable=True,
@@ -171,7 +171,10 @@ class CatalogTable(Base):
     search_vector: Mapped[Optional[str]] = mapped_column(
         TSVECTOR,
         Computed(
-            "to_tsvector('english', coalesce(name, '') || ' ' || coalesce(source_description, '') || ' ' || coalesce(approved_description, '') || ' ' || coalesce(owner, ''))",
+            "setweight(to_tsvector('simple', normalize_persian_text(coalesce(name, ''))), 'A') || "
+            "setweight(to_tsvector('english', coalesce(name, '')), 'A') || "
+            "setweight(to_tsvector('simple', normalize_persian_text(coalesce(approved_description, '') || ' ' || coalesce(source_description, '') || ' ' || coalesce(ai_suggested_description, '') || ' ' || coalesce(owner, ''))), 'B') || "
+            "setweight(to_tsvector('english', coalesce(approved_description, '') || ' ' || coalesce(source_description, '') || ' ' || coalesce(ai_suggested_description, '') || ' ' || coalesce(owner, '')), 'B')",
             persisted=True,
         ),
         nullable=True,
@@ -302,7 +305,7 @@ class CatalogColumn(Base):
     effective_description: Mapped[Optional[str]] = mapped_column(
         Text,
         Computed(
-            "COALESCE(NULLIF(source_description, ''), approved_description)",
+            "COALESCE(NULLIF(approved_description, ''), NULLIF(source_description, ''), NULLIF(ai_suggested_description, ''))",
             persisted=True,
         ),
         nullable=True,
@@ -329,7 +332,10 @@ class CatalogColumn(Base):
     search_vector: Mapped[Optional[str]] = mapped_column(
         TSVECTOR,
         Computed(
-            "to_tsvector('english', coalesce(name, '') || ' ' || coalesce(data_type, '') || ' ' || coalesce(source_description, '') || ' ' || coalesce(approved_description, ''))",
+            "setweight(to_tsvector('simple', normalize_persian_text(coalesce(name, ''))), 'A') || "
+            "setweight(to_tsvector('english', coalesce(name, '')), 'A') || "
+            "setweight(to_tsvector('simple', normalize_persian_text(coalesce(data_type, '') || ' ' || coalesce(approved_description, '') || ' ' || coalesce(source_description, '') || ' ' || coalesce(ai_suggested_description, ''))), 'B') || "
+            "setweight(to_tsvector('english', coalesce(data_type, '') || ' ' || coalesce(approved_description, '') || ' ' || coalesce(source_description, '') || ' ' || coalesce(ai_suggested_description, '')), 'B')",
             persisted=True,
         ),
         nullable=True,

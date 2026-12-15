@@ -1,5 +1,14 @@
 <div class="db-user-monitor-view" dir="rtl">
   <!-- Notifications -->
+  @if (successMessage()) {
+    <div class="alert alert-success animate-fade">
+      <i class="pi pi-check-circle alert-icon"></i>
+      <span>{{ successMessage() }}</span>
+      <button type="button" class="alert-close" (click)="successMessage.set(null)" aria-label="بستن">
+        <i class="pi pi-times"></i>
+      </button>
+    </div>
+  }
   @if (errorMessage()) {
     <div class="alert alert-danger animate-fade">
       <i class="pi pi-exclamation-triangle alert-icon"></i>
@@ -143,11 +152,99 @@
           <div class="banner-info">
             <h1 class="db-title">
               <span class="db-title-text">{{ conn.name }}</span>
-              <span class="db-badge">{{ conn.database_name }}</span>
+              <span class="db-badge">{{ monitorMetadata()?.database_name || conn.database_name }}</span>
             </h1>
-            <span class="db-subtitle td-mono td-ltr">
-              {{ conn.engine_type }} &bull; {{ conn.host }}:{{ conn.port }}
-            </span>
+            <div class="db-governance-meta">
+              <span class="meta-item">
+                <strong class="meta-label">نام سرور پایگاه داده:</strong>
+                <span class="td-mono td-ltr">{{ monitorMetadata()?.server_host || conn.host }}:{{ monitorMetadata()?.server_port || conn.port }}</span>
+              </span>
+              <span class="meta-item">
+                <strong class="meta-label">نوع پایگاه داده:</strong>
+                <span class="engine-badge" [attr.data-engine]="monitorMetadata()?.engine_type || conn.engine_type">
+                  {{ monitorMetadata()?.engine_type || conn.engine_type }}
+                </span>
+              </span>
+              <span class="meta-item meta-assignment">
+                <strong class="meta-label"> کارشناس مسئول و تاریخ تخصیص:</strong>
+                @if (!isEditingAssignment()) {
+                  <span>{{ monitorMetadata()?.assigned_expert_name || 'تخصیص نیافته' }}</span>
+                  @if (monitorMetadata()?.assigned_at) {
+                    <span class="meta-date">({{ formatJalali(monitorMetadata()?.assigned_at) }})</span>
+                  }
+                  <button
+                    type="button"
+                    class="btn-inline-edit"
+                    (click)="startEditAssignment()"
+                    title="ویرایش کارشناس مسئول"
+                  >
+                    <i class="pi pi-pencil"></i>
+                    <span>ویرایش</span>
+                  </button>
+                } @else {
+                  <div class="assignment-inline-form">
+                    <select
+                      class="inline-select"
+                      [ngModel]="assignmentExpertId() || ''"
+                      (ngModelChange)="onCatalogExpertSelect($event)"
+                      aria-label="انتخاب کارشناس از کاربران سیستم"
+                    >
+                      <option value="">-- انتخاب از کاربران یا ورود دستی --</option>
+                      @for (u of catalogUsers(); track u.id) {
+                        <option [value]="u.id">{{ u.full_name || u.username }} ({{ u.username }})</option>
+                      }
+                    </select>
+                    <input
+                      type="text"
+                      class="inline-input"
+                      placeholder="نام کارشناس مسئول..."
+                      [ngModel]="assignmentExpertName()"
+                      (ngModelChange)="onExpertNameInput($event)"
+                    />
+                    <input
+                      type="text"
+                      class="inline-input inline-date-input td-ltr"
+                      placeholder="1405/09/22"
+                      [ngModel]="assignmentJalaliDate()"
+                      (ngModelChange)="assignmentJalaliDate.set($event)"
+                    />
+                    <button type="button" class="btn-inline-secondary" (click)="setTodayJalali()">
+                      امروز
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-inline-save"
+                      (click)="saveAssignment()"
+                      [disabled]="isSavingAssignment()"
+                    >
+                      @if (isSavingAssignment()) {
+                        <i class="pi pi-spin pi-spinner"></i>
+                      } @else {
+                        <i class="pi pi-check"></i>
+                      }
+                      <span>ذخیره</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-inline-secondary"
+                      (click)="clearAssignment()"
+                      [disabled]="isSavingAssignment()"
+                      title="حذف تخصیص"
+                    >
+                      حذف
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-inline-cancel"
+                      (click)="cancelEditAssignment()"
+                      [disabled]="isSavingAssignment()"
+                    >
+                      انصراف
+                    </button>
+                  </div>
+                }
+              </span>
+            </div>
           </div>
 
           <!-- Quick Stats -->
@@ -225,13 +322,14 @@
                   <th style="width: 220px;">سطح دسترسی</th>
                   <th>نقش‌های منتسب</th>
                   <th style="width: 170px;">نشست‌های فعال / سقف</th>
-                  <th style="width: 150px;">تاریخ انقضا</th>
+                  <th style="width: 140px;">تاریخ انقضا</th>
+                  <th style="min-width: 220px;">توضیحات</th>
                 </tr>
               </thead>
               <tbody>
                 @if (isLoadingUsers()) {
                   <tr>
-                    <td colspan="6" class="td-loading">
+                    <td colspan="7" class="td-loading">
                       <div class="loading-state">
                         <i class="pi pi-spin pi-spinner"></i>
                         <span>در حال استخراج زنده کاربران از کاتالوگ پایگاه داده...</span>
@@ -240,7 +338,7 @@
                   </tr>
                 } @else if (filteredUsers().length === 0) {
                   <tr>
-                    <td colspan="6" class="td-empty">
+                    <td colspan="7" class="td-empty">
                       <div class="empty-state-card">
                         <i class="pi pi-users empty-icon"></i>
                         <span>هیچ کاربری با فیلترهای مشخص‌شده یافت نشد.</span>
@@ -327,6 +425,55 @@
                         <span class="date-label td-ltr">
                           {{ formatDate(user.valid_until) }}
                         </span>
+                      </td>
+
+                      <td>
+                        @if (editingDescriptionUsername() === user.username) {
+                          <div class="desc-inline-edit">
+                            <input
+                              type="text"
+                              class="inline-input"
+                              placeholder="توضیحات کاربر..."
+                              [ngModel]="editingDescriptionText()"
+                              (ngModelChange)="editingDescriptionText.set($event)"
+                            />
+                            <button
+                              type="button"
+                              class="btn-inline-save"
+                              (click)="saveDescription(user)"
+                              [disabled]="savingDescriptionUsername() === user.username"
+                            >
+                              @if (savingDescriptionUsername() === user.username) {
+                                <i class="pi pi-spin pi-spinner"></i>
+                              } @else {
+                                <i class="pi pi-check"></i>
+                              }
+                              <span>ذخیره</span>
+                            </button>
+                            <button
+                              type="button"
+                              class="btn-inline-cancel"
+                              (click)="cancelEditDescription()"
+                              [disabled]="savingDescriptionUsername() === user.username"
+                            >
+                              انصراف
+                            </button>
+                          </div>
+                        } @else {
+                          <div class="desc-cell">
+                            <span class="user-description-text">
+                              {{ user.description || '—' }}
+                            </span>
+                            <button
+                              type="button"
+                              class="btn-inline-edit"
+                              (click)="startEditDescription(user)"
+                              title="ویرایش توضیحات"
+                            >
+                              <i class="pi pi-pencil"></i>
+                            </button>
+                          </div>
+                        }
                       </td>
                     </tr>
                   }

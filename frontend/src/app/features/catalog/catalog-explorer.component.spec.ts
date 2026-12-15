@@ -127,28 +127,20 @@ describe('CatalogExplorerComponent (Phase 2 UI/UX Overhaul)', () => {
     fakeLocalStorage.clear();
   });
 
-  it('should create the CatalogExplorerComponent instance with default BOTH policy', () => {
+  it('should create the CatalogExplorerComponent instance without policy selector strip', () => {
     expect(component).toBeTruthy();
-    expect(component.descPolicy()).toBe('BOTH');
+    fixture.detectChanges();
+    const policyStrip = fixture.nativeElement.querySelector('.policy-selector-strip');
+    expect(policyStrip).toBeNull();
   });
 
-  it('should persist and load description policy from localStorage', () => {
-    component.setDescPolicy('SOURCE_FIRST');
-    expect(component.descPolicy()).toBe('SOURCE_FIRST');
-    expect(localStorage.getItem('datacatalog_desc_policy')).toBe('SOURCE_FIRST');
-
-    component.setDescPolicy('BOTH');
-    expect(component.descPolicy()).toBe('BOTH');
-    expect(localStorage.getItem('datacatalog_desc_policy')).toBe('BOTH');
-  });
-
-  it('should resolve display description according to APPROVED_FIRST policy', () => {
-    component.setDescPolicy('APPROVED_FIRST');
-
-    // Table 1 has approved_description
+  it('should always resolve display description with combined dual-description view', () => {
+    // Table 1 has both descriptions
     const desc1 = component.getDisplayDescription(mockHits[0]);
     expect(desc1.primaryText).toBe('Approved curated users');
     expect(desc1.origin).toBe('approved');
+    expect(desc1.secondaryText).toBe('Source DB users');
+    expect(desc1.secondaryOrigin).toBe('source');
 
     // Table 2 has only source_description
     const desc2 = component.getDisplayDescription(mockHits[1]);
@@ -161,24 +153,78 @@ describe('CatalogExplorerComponent (Phase 2 UI/UX Overhaul)', () => {
     expect(desc3.origin).toBe('none');
   });
 
-  it('should resolve display description according to SOURCE_FIRST policy', () => {
-    component.setDescPolicy('SOURCE_FIRST');
+  it('should sort Table Inspector columns by ordinal_position ASC and display sequential 1-based row numbers', async () => {
+    fixture.detectChanges();
+    await fixture.whenStable();
 
-    // Table 1 prefers source_description
-    const desc1 = component.getDisplayDescription(mockHits[0]);
-    expect(desc1.primaryText).toBe('Source DB users');
-    expect(desc1.origin).toBe('source');
-  });
+    component.selectedTableId.set('tbl-1');
+    component.selectedTable.set({
+      id: 'tbl-1',
+      name: 'users',
+      schema_name: 'public',
+      database_name: 'core_db',
+      classification_level: 'INTERNAL',
+      status: 'ACTIVE',
+      tags: [],
+      columns: [
+        {
+          id: 'col-3',
+          table_id: 'tbl-1',
+          name: 'created_at',
+          ordinal_position: 10,
+          data_type: 'timestamp',
+          is_nullable: false,
+          is_primary_key: false,
+          is_foreign_key: false,
+          classification_level: 'PUBLIC',
+          status: 'ACTIVE',
+          tags: [],
+        },
+        {
+          id: 'col-1',
+          table_id: 'tbl-1',
+          name: 'id',
+          ordinal_position: 2,
+          data_type: 'uuid',
+          is_nullable: false,
+          is_primary_key: true,
+          is_foreign_key: false,
+          classification_level: 'INTERNAL',
+          status: 'ACTIVE',
+          tags: [],
+        },
+        {
+          id: 'col-2',
+          table_id: 'tbl-1',
+          name: 'email',
+          ordinal_position: 5,
+          data_type: 'varchar',
+          is_nullable: true,
+          is_primary_key: false,
+          is_foreign_key: false,
+          classification_level: 'PII',
+          status: 'ACTIVE',
+          tags: [],
+        },
+      ],
+    } as any);
+    component.activeInspectorTab.set('columns');
 
-  it('should resolve display description according to BOTH policy', () => {
-    component.setDescPolicy('BOTH');
+    fixture.detectChanges();
+    await fixture.whenStable();
 
-    // Table 1 has both descriptions
-    const desc1 = component.getDisplayDescription(mockHits[0]);
-    expect(desc1.primaryText).toBe('Approved curated users');
-    expect(desc1.origin).toBe('approved');
-    expect(desc1.secondaryText).toBe('Source DB users');
-    expect(desc1.secondaryOrigin).toBe('source');
+    const rows = Array.from(
+      fixture.nativeElement.querySelectorAll('.columns-data-table tbody tr')
+    ) as HTMLTableRowElement[];
+    expect(rows.length).toBe(3);
+
+    const rowNumbers = rows.map((r) => r.querySelector('td')?.textContent?.trim());
+    const colNames = rows.map((r) => r.querySelector('.col-name-cell')?.textContent?.trim());
+
+    expect(rowNumbers).toEqual(['1', '2', '3']);
+    expect(colNames[0]).toContain('id');
+    expect(colNames[1]).toContain('email');
+    expect(colNames[2]).toContain('created_at');
   });
 
   it('should correctly calculate the 4 KPI strip metrics reflecting the scope', async () => {
@@ -228,6 +274,7 @@ describe('CatalogExplorerComponent (Phase 2 UI/UX Overhaul)', () => {
 
   it('should start editing, save table owner, and update reactive state', async () => {
     component.selectedTableId.set('table-1');
+    component.selectedTableId.set('tbl-1');
     component.selectedTable.set({
       id: 'tbl-123',
       schema_id: 'sch-1',
@@ -318,6 +365,7 @@ describe('CatalogExplorerComponent (Phase 2 UI/UX Overhaul)', () => {
 
   it('should filter and display indexes specifically belonging to selectedTable().id in inspector', () => {
     component.selectedTableId.set('table-1');
+    component.selectedTableId.set('tbl-1');
     component.selectedTable.set({
       id: 'tbl-target',
       name: 'customers',
@@ -388,6 +436,7 @@ describe('CatalogExplorerComponent (Phase 2 UI/UX Overhaul)', () => {
 
   it('should render Collation column in columns table drawer and format text/non-text correctly', async () => {
     component.selectedTableId.set('table-1');
+    component.selectedTableId.set('tbl-1');
     component.selectedTable.set({
       id: 'tbl-collate',
       schema_id: 's1',
@@ -551,6 +600,7 @@ describe('CatalogExplorerComponent (Phase 2 UI/UX Overhaul)', () => {
 
   it('should display foreign key target table and column in Columns and Indexes tabs', async () => {
     component.selectedTableId.set('table-1');
+    component.selectedTableId.set('tbl-1');
     component.selectedTable.set({
       id: 'tbl-fk',
       schema_id: 'sch-1',
@@ -768,6 +818,7 @@ describe('CatalogExplorerComponent (Phase 2 UI/UX Overhaul)', () => {
     };
 
     component.selectedTableId.set('table-1');
+    component.selectedTableId.set('tbl-1');
     component.selectedTable.set({
       id: 'table-1',
       schema_id: 'schema-1',
@@ -865,6 +916,107 @@ describe('CatalogExplorerComponent (Phase 2 UI/UX Overhaul)', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(genSpy).toHaveBeenCalledWith('table-99');
+    expect(genSpy).toHaveBeenCalledWith('table-99', 1500, true);
+  });
+
+  it('should display true total table count (465) in KPI card and trigger loadNextPage() on virtual scroll near bottom', async () => {
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const hits = Array.from({ length: 50 }, (_, i) => ({
+      id: `tbl-${i}`,
+      name: `table_${i}`,
+      schema_name: 'public',
+      database_name: 'core_db',
+      table_type: 'TABLE',
+      row_count_estimate: 100,
+      size_bytes: 1024,
+      status: 'ACTIVE',
+      column_count: 3,
+      tags: [],
+    })) as any[];
+
+    store.setSearchHits(hits);
+    vi.spyOn(store, 'hasMore').mockReturnValue(true);
+    vi.spyOn(store, 'isLoading').mockReturnValue(false);
+    const loadNextSpy = vi.spyOn(store, 'loadNextPage').mockResolvedValue(undefined);
+
+    component.catalogObjects.set({
+      counts: { tables: 465, views: 0, indexes: 0, procedures: 0, functions: 0 },
+      tables: [],
+      views: [],
+      indexes: [],
+      procedures: [],
+      functions: [],
+    });
+    component.activeObjectTab.set('tables');
+    fixture.detectChanges();
+
+    expect(component.kpiDynamicCount()).toBe(465);
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.textContent).toContain('نمایش 50 از 465');
+
+    (component as any).onTableScroll(38);
+    expect(loadNextSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('should clear stale selectedTable immediately in inspectTable() and render clean inspector-header', async () => {
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    component.selectedTable.set({
+      id: 'tbl-old',
+      schema_id: 'sch-1',
+      schema_name: 'finance_restricted',
+      database_name: 'dw_analytics',
+      name: 'salary_records',
+      table_type: 'TABLE',
+      row_count_estimate: 10,
+      size_bytes: 100,
+      status: 'ACTIVE',
+      description_source: 'SOURCE_DB',
+      curated_by_username: 'admin',
+      columns: [],
+      tags: [],
+    } as any);
+    component.selectedTableId.set('tbl-old');
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const header = compiled.querySelector('.inspector-header');
+    expect(header).toBeTruthy();
+    expect(header!.textContent).not.toContain('شناسنامه متادیتا');
+    expect(header!.textContent).not.toContain('منبع شرح:');
+    expect(header!.textContent).not.toContain('dw_analytics / finance_restricted');
+
+    let resolveDetails!: (val: any) => void;
+    vi.spyOn(store, 'getTableDetails').mockImplementation(
+      () => new Promise((res) => { resolveDetails = res; })
+    );
+    vi.spyOn(store, 'getTableHistory').mockResolvedValue([]);
+    vi.spyOn(store, 'getCatalogObjects').mockResolvedValue({
+      counts: { tables: 0, views: 0, indexes: 0, procedures: 0, functions: 0 },
+      tables: [], views: [], indexes: [], procedures: [], functions: [],
+    });
+
+    const inspectPromise = component.inspectTable('tbl-new');
+    // Immediately after calling inspectTable, stale selectedTable must be cleared
+    expect(component.selectedTable()).toBeNull();
+
+    resolveDetails({
+      id: 'tbl-new',
+      schema_id: 'sch-2',
+      schema_name: 'public',
+      database_name: 'core_db',
+      name: 'orders',
+      table_type: 'TABLE',
+      row_count_estimate: 20,
+      size_bytes: 200,
+      status: 'ACTIVE',
+      columns: [],
+      tags: [],
+    });
+    await inspectPromise;
+    expect(component.selectedTable()?.name).toBe('orders');
   });
 });

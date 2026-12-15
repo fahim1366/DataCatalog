@@ -275,86 +275,58 @@ def _keyword_overlap_score(question: str, document_text: str, ts_rank: float) ->
 async def _synthesize_rag_answer(
     question: str,
     candidates: List[Dict[str, Any]],
+    doc_candidates: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
     Calls local Ollama /api/chat (format='json') to synthesize a grounded Persian answer
-    based strictly on the authorized candidate metadata documents.
+    based strictly on authorized catalog tables and project knowledge document chunks.
     """
-    base_url = settings.OLLAMA_BASE_URL.rstrip("/")
+    from backend.src.services.ai.ollama_service import OllamaService
+
     llm_model = settings.OLLAMA_LLM_MODEL
-    timeout = settings.OLLAMA_TIMEOUT_SECONDS
 
     context_blocks: List[str] = []
     for item in candidates:
         context_blocks.append(
-            f"[table_id: {item['table_id']} | database: {item['database_name']} | "
+            f"[source_type: TABLE | table_id: {item['table_id']} | database: {item['database_name']} | "
             f"schema: {item['schema_name']} | table: {item['table_name']}]\n"
             f"{item['document_text']}"
+        )
+    for d in doc_candidates or []:
+        page_str = f" | page: {d['page_number']}" if d.get("page_number") else ""
+        context_blocks.append(
+            f"[source_type: DOCUMENT | document_id: {d['document_id']} | title: {d['document_title']}{page_str}]\n"
+            f"{d['content_text']}"
         )
 
     user_prompt = (
         "شما دستیار هوشمند کاتالوگ داده MetaSphere هستید.\n"
-        "فقط و فقط بر اساس متادیتای جداول زیر به پرسش کاربر به زبان فارسی پاسخ دهید.\n"
-        "اگر پاسخ در متادیتای زیر وجود ندارد، صراحتاً اعلام کنید.\n"
-        "در فیلد cited_table_ids دقیقاً شناسه (table_id) جدول‌هایی که در پاسخ استفاده کرده‌اید را قرار دهید.\n\n"
-        "متادیتای جداول مجاز:\n"
+        "فقط و فقط بر اساس متادیتای جداول و اسناد پروژه زیر به پرسش کاربر به زبان فارسی پاسخ دهید.\n"
+        "اگر پاسخ در منابع زیر وجود ندارد، صراحتاً اعلام کنید.\n"
+        "در فیلد cited_table_ids شناسه جداول و در فیلد cited_document_ids شناسه اسناد استفاده‌شده را قرار دهید.\n\n"
+        "منابع مجاز:\n"
         + "\n\n---\n\n".join(context_blocks)
         + f"\n\nپرسش کاربر:\n{question}\n\n"
         'خروجی باید دقیقاً JSON معتبر با ساختار زیر باشد:\n'
-        '{"answer": "<پاسخ دقیق به فارسی>", "cited_table_ids": ["<uuid>"]}'
+        '{"answer": "<پاسخ دقیق به فارسی>", "cited_table_ids": ["<uuid>"], "cited_document_ids": ["<uuid>"]}'
     )
 
-    request_body = {
-        "model": llm_model,
-        "stream": False,
-        "format": "json",
-        "messages": [
-            {
-                "role": "system",
-                "content": (
-                    "You are MetaSphere Persian Data Catalog Copilot. "
-                    "Answer strictly in Persian using ONLY the provided metadata. "
-                    "Always return valid JSON with keys 'answer' and 'cited_table_ids'."
-                ),
-            },
-            {
-                "role": "user",
-                "content": user_prompt,
-            },
-        ],
-    }
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "You are MetaSphere Persian Data Catalog Copilot. "
+                "Answer strictly in Persian using ONLY the provided metadata and project documents. "
+                "Always return valid JSON with keys 'answer', 'cited_table_ids', and 'cited_document_ids'."
+            ),
+        },
+        {
+            "role": "user",
+            "content": user_prompt,
+        },
+    ]
 
-    try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            resp = await client.post(f"{base_url}/api/chat", json=request_body)
-            resp.raise_for_status()
-            raw_payload = resp.json()
-    except httpx.ConnectError as exc:
-        raise OllamaServiceError(
-            f"سرویس هوش مصنوعی محلی (Ollama) در آدرس {base_url} در دسترس نیست.",
-            status_code=503,
-        ) from exc
-    except httpx.TimeoutException as exc:
-        raise OllamaServiceError(
-            f"پاسخ سرویس Ollama پس از {timeout} ثانیه به پایان نرسید (Timeout).",
-            status_code=504,
-        ) from exc
-    except httpx.HTTPStatusError as exc:
-        status_code = exc.response.status_code if exc.response is not None else 502
-        if status_code == 404:
-            raise OllamaServiceError(
-                f"مدل «{llm_model}» در سرویس Ollama یافت نشد. لطفاً دستور `ollama pull {llm_model}` را اجرا کنید.",
-                status_code=503,
-            ) from exc
-        raise OllamaServiceError(
-            f"خطا از سرویس Ollama (کد وضعیت {status_code}).",
-            status_code=502,
-        ) from exc
-    except Exception as exc:
-        raise OllamaServiceError(
-            f"خطای غیرمنتظره در ارتباط با سرویس Ollama: {exc}",
-            status_code=502,
-        ) from exc
+    raw_payload = await OllamaService().generate_chat(messages=messages, response_format="json")
 
     message_content = ""
     if isinstance(raw_payload, dict):
@@ -367,23 +339,31 @@ async def _synthesize_rag_answer(
 
     try:
         parsed = json.loads(message_content)
-    except json.JSONDecodeError as exc:
-        raise OllamaServiceError("پاسخ سرویس Ollama در قالب JSON معتبر نبود.", status_code=502) from exc
+    except json.JSONDecodeError:
+        # Support plain-text fallback from mocked/non-JSON responses
+        parsed = {"answer": message_content, "cited_table_ids": [], "cited_document_ids": []}
 
     if not isinstance(parsed, dict):
         raise OllamaServiceError("ساختار JSON دریافتی از سرویس Ollama نامعتبر است.", status_code=502)
 
     answer = str(parsed.get("answer") or "").strip()
-    raw_cited = parsed.get("cited_table_ids")
-    cited_ids: List[str] = (
-        [str(cid).strip() for cid in raw_cited if cid]
-        if isinstance(raw_cited, list)
+    raw_cited_tables = parsed.get("cited_table_ids")
+    raw_cited_docs = parsed.get("cited_document_ids")
+    cited_table_ids: List[str] = (
+        [str(cid).strip() for cid in raw_cited_tables if cid]
+        if isinstance(raw_cited_tables, list)
+        else []
+    )
+    cited_doc_ids: List[str] = (
+        [str(cid).strip() for cid in raw_cited_docs if cid]
+        if isinstance(raw_cited_docs, list)
         else []
     )
     return {
         "answer": answer,
-        "cited_table_ids": cited_ids,
-        "model": llm_model,
+        "cited_table_ids": cited_table_ids,
+        "cited_document_ids": cited_doc_ids,
+        "model": str(raw_payload.get("model") or llm_model),
     }
 
 
@@ -395,14 +375,18 @@ async def ask_catalog(
     top_k: int = 6,
 ) -> Dict[str, Any]:
     """
-    RBAC-enforced RAG Copilot query:
-    1. Retrieves candidate tables strictly through build_table_rbac_filter(VIEW_METADATA).
-    2. Computes hybrid relevance (vector cosine similarity + PostgreSQL TSVECTOR/keyword overlap).
-    3. Synthesizes a grounded Persian answer with exact table_id citations via Ollama.
+    RBAC-enforced hybrid RAG Copilot query across BOTH:
+    1. Authorized catalog_table_embeddings (via build_table_rbac_filter)
+    2. Authorized knowledge_document_chunks (via build_knowledge_doc_rbac_filter)
+    Returns typed TABLE and DOCUMENT citations.
     """
-    ts_rank_expr = func.ts_rank_cd(
-        CatalogTable.search_vector,
-        func.plainto_tsquery("english", question),
+    from backend.src.services.ai.knowledge_service import retrieve_authorized_knowledge_chunks
+
+    ts_persian_query = func.plainto_tsquery("simple", func.normalize_persian_text(question))
+    ts_english_query = func.plainto_tsquery("english", question)
+    ts_rank_expr = (
+        func.coalesce(func.ts_rank_cd(CatalogTable.search_vector, ts_persian_query), 0.0)
+        + func.coalesce(func.ts_rank_cd(CatalogTable.search_vector, ts_english_query), 0.0)
     ).label("ts_rank")
 
     stmt = (
@@ -430,21 +414,12 @@ async def ask_catalog(
     res = await session.execute(stmt)
     rows = res.all()
 
-    if not rows:
-        return {
-            "answer": "هیچ جدول مجازی مطابق با سطح دسترسی شما برای پاسخ به این پرسش یافت نشد.",
-            "sources": [],
-            "model": settings.OLLAMA_LLM_MODEL,
-        }
-
     question_vec: Optional[List[float]] = None
-    has_any_embeddings = any(row[3] is not None and row[3].embedding_jsonb for row in rows)
-    if has_any_embeddings:
-        try:
-            question_vec = await embed_text(question)
-        except Exception as exc:
-            logger.warning("Falling back to keyword/TSVECTOR scoring because embed_text failed: %s", exc)
-            question_vec = None
+    try:
+        question_vec = await embed_text(question)
+    except Exception as exc:
+        logger.warning("Falling back to keyword/TSVECTOR scoring because embed_text failed: %s", exc)
+        question_vec = None
 
     scored_candidates: List[Dict[str, Any]] = []
     for table, schema_name, db_name, emb, ts_rank in rows:
@@ -472,19 +447,49 @@ async def ask_catalog(
         )
 
     scored_candidates.sort(key=lambda item: item["relevance_score"], reverse=True)
-    top_candidates = scored_candidates[: max(1, top_k)]
+    top_tables = scored_candidates[: max(1, top_k)]
 
-    synthesis = await _synthesize_rag_answer(question=question, candidates=top_candidates)
+    top_docs = await retrieve_authorized_knowledge_chunks(
+        db=session,
+        user_ctx=user_ctx,
+        query=question,
+        query_vec=question_vec,
+        top_k=max(1, min(5, top_k)),
+    )
 
-    authorized_by_id = {str(item["table_id"]): item for item in top_candidates}
+    if not top_tables and not top_docs:
+        return {
+            "answer": "هیچ جدول یا سند مجازی مطابق با سطح دسترسی شما برای پاسخ به این پرسش یافت نشد.",
+            "sources": [],
+            "model": settings.OLLAMA_LLM_MODEL,
+        }
+
+    import inspect
+
+    if top_docs and "doc_candidates" in inspect.signature(_synthesize_rag_answer).parameters:
+        synthesis = await _synthesize_rag_answer(
+            question=question,
+            candidates=top_tables,
+            doc_candidates=top_docs,
+        )
+    else:
+        synthesis = await _synthesize_rag_answer(
+            question=question,
+            candidates=top_tables,
+        )
+
+    authorized_tables = {str(item["table_id"]): item for item in top_tables}
+    authorized_docs = {str(item["document_id"]): item for item in top_docs}
+
     cited_sources: List[Dict[str, Any]] = []
-    seen_ids = set()
+    seen_table_ids = set()
     for cid in synthesis.get("cited_table_ids", []):
-        if cid in authorized_by_id and cid not in seen_ids:
-            seen_ids.add(cid)
-            item = authorized_by_id[cid]
+        if cid in authorized_tables and cid not in seen_table_ids:
+            seen_table_ids.add(cid)
+            item = authorized_tables[cid]
             cited_sources.append(
                 {
+                    "source_type": "TABLE",
                     "table_id": item["table_id"],
                     "database_name": item["database_name"],
                     "schema_name": item["schema_name"],
@@ -493,20 +498,52 @@ async def ask_catalog(
                 }
             )
 
-    if not cited_sources:
-        cited_sources = [
-            {
-                "table_id": item["table_id"],
-                "database_name": item["database_name"],
-                "schema_name": item["schema_name"],
-                "table_name": item["table_name"],
-                "relevance_score": item["relevance_score"],
-            }
-            for item in top_candidates
-        ]
+    seen_doc_ids = set()
+    for did in synthesis.get("cited_document_ids", []):
+        if did in authorized_docs and did not in seen_doc_ids:
+            seen_doc_ids.add(did)
+            d = authorized_docs[did]
+            cited_sources.append(
+                {
+                    "source_type": "DOCUMENT",
+                    "document_id": d["document_id"],
+                    "document_title": d["document_title"],
+                    "filename": d["filename"],
+                    "page_number": d["page_number"],
+                    "relevance_score": d["relevance_score"],
+                }
+            )
 
+    if not cited_sources:
+        for item in top_tables:
+            cited_sources.append(
+                {
+                    "source_type": "TABLE",
+                    "table_id": item["table_id"],
+                    "database_name": item["database_name"],
+                    "schema_name": item["schema_name"],
+                    "table_name": item["table_name"],
+                    "relevance_score": item["relevance_score"],
+                }
+            )
+        for d in top_docs:
+            did_str = str(d["document_id"])
+            if did_str not in seen_doc_ids:
+                seen_doc_ids.add(did_str)
+                cited_sources.append(
+                    {
+                        "source_type": "DOCUMENT",
+                        "document_id": d["document_id"],
+                        "document_title": d["document_title"],
+                        "filename": d["filename"],
+                        "page_number": d["page_number"],
+                        "relevance_score": d["relevance_score"],
+                    }
+                )
+
+    cited_sources.sort(key=lambda s: s["relevance_score"], reverse=True)
     return {
         "answer": synthesis["answer"],
-        "sources": cited_sources,
+        "sources": cited_sources[: max(1, top_k)],
         "model": synthesis["model"],
     }

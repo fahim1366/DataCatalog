@@ -5,7 +5,7 @@
       <div class="modal-header">
         <div class="header-titles">
           <div class="diag-dialog-title">
-            <span class="header-icon">🩺</span>
+            <span class="header-icon"><i class="pi pi-heart"></i></span>
             <h3>
               آزمون تشخیصی و سلامت اتصال: {{ connection()?.name }} ({{
                 connection()?.engine_type
@@ -23,7 +23,7 @@
             >
           </div>
         </div>
-        <button class="btn-close" (click)="close()" aria-label="بستن">✕</button>
+        <button class="btn-close" (click)="close()" aria-label="بستن"><i class="pi pi-times"></i></button>
       </div>
 
       <!-- Modal Body -->
@@ -35,7 +35,7 @@
           [class.cb-closed]="circuitState() === 'CLOSED'"
         >
           <div class="cb-info">
-            <span class="cb-icon">⚡</span>
+            <span class="cb-icon"><i class="pi pi-bolt"></i></span>
             <div>
               <div class="cb-title-row">
                 <strong>وضعیت مدارشکن (Circuit Breaker):</strong>
@@ -77,7 +77,7 @@
           </div>
         } @else if (errorMessage()) {
           <div class="error-banner">
-            <span class="error-icon">⚠️</span>
+            <span class="error-icon"><i class="pi pi-exclamation-triangle"></i></span>
             <div>
               <strong>خطا در بررسی سلامت اتصال:</strong>
               <p>{{ errorMessage() }}</p>
@@ -100,11 +100,11 @@
             >
               <div class="item-status-icon">
                 @if (testResult()?.success) {
-                  <span class="icon-success">✓</span>
+                  <span class="icon-success"><i class="pi pi-check"></i></span>
                 } @else if (testResult()) {
-                  <span class="icon-failure">✕</span>
+                  <span class="icon-failure"><i class="pi pi-times"></i></span>
                 } @else {
-                  <span class="icon-pending">○</span>
+                  <span class="icon-pending"><i class="pi pi-circle"></i></span>
                 }
               </div>
               <div class="item-details">
@@ -126,11 +126,11 @@
             >
               <div class="item-status-icon">
                 @if (testResult()?.success) {
-                  <span class="icon-success">✓</span>
+                  <span class="icon-success"><i class="pi pi-check"></i></span>
                 } @else if (testResult()) {
-                  <span class="icon-failure">✕</span>
+                  <span class="icon-failure"><i class="pi pi-times"></i></span>
                 } @else {
-                  <span class="icon-pending">○</span>
+                  <span class="icon-pending"><i class="pi pi-circle"></i></span>
                 }
               </div>
               <div class="item-details">
@@ -155,11 +155,11 @@
             >
               <div class="item-status-icon">
                 @if (testResult()?.success) {
-                  <span class="icon-success">✓</span>
+                  <span class="icon-success"><i class="pi pi-check"></i></span>
                 } @else if (testResult()) {
-                  <span class="icon-failure">✕</span>
+                  <span class="icon-failure"><i class="pi pi-times"></i></span>
                 } @else {
-                  <span class="icon-pending">○</span>
+                  <span class="icon-pending"><i class="pi pi-circle"></i></span>
                 }
               </div>
               <div class="item-details">
@@ -183,11 +183,11 @@
             >
               <div class="item-status-icon">
                 @if (testResult()?.success) {
-                  <span class="icon-success">✓</span>
+                  <span class="icon-success"><i class="pi pi-check"></i></span>
                 } @else if (testResult()) {
-                  <span class="icon-failure">✕</span>
+                  <span class="icon-failure"><i class="pi pi-times"></i></span>
                 } @else {
-                  <span class="icon-pending">○</span>
+                  <span class="icon-pending"><i class="pi pi-circle"></i></span>
                 }
               </div>
               <div class="item-details">
@@ -211,11 +211,11 @@
             >
               <div class="item-status-icon">
                 @if (testResult()?.success) {
-                  <span class="icon-success">✓</span>
+                  <span class="icon-success"><i class="pi pi-check"></i></span>
                 } @else if (testResult()) {
-                  <span class="icon-failure">✕</span>
+                  <span class="icon-failure"><i class="pi pi-times"></i></span>
                 } @else {
-                  <span class="icon-pending">○</span>
+                  <span class="icon-pending"><i class="pi pi-circle"></i></span>
                 }
               </div>
               <div class="item-details">

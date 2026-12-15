@@ -12,11 +12,14 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import {
   AiAskSource,
   AiCopilotService,
   AiHealthResponse,
   AiIndexResponse,
+  DocumentAiSource,
+  TableAiSource,
 } from '../../services/ai-copilot.service';
 import { RbacService } from '../../../../core/auth/rbac.service';
 
@@ -32,7 +35,7 @@ export interface CopilotMessage {
 @Component({
   selector: 'app-ai-copilot-drawer',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, RouterLink],
   templateUrl: './ai-copilot-drawer.component.html',
   styleUrls: ['./ai-copilot-drawer.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -197,9 +200,19 @@ export class AiCopilotDrawerComponent {
     });
   }
 
+  isDocumentSource(source: AiAskSource): source is DocumentAiSource {
+    return source.source_type === 'DOCUMENT';
+  }
+
+  isTableSource(source: AiAskSource): source is TableAiSource {
+    return source.source_type !== 'DOCUMENT';
+  }
+
   onSourceClick(source: AiAskSource): void {
-    this.selectTable.emit(source.table_id);
-    this.visible.set(false);
+    if (this.isTableSource(source)) {
+      this.selectTable.emit(source.table_id);
+      this.visible.set(false);
+    }
   }
 
   formatRelevancePercent(score: number): number {

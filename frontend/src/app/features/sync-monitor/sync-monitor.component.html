@@ -30,9 +30,9 @@
         (click)="togglePolling()"
       >
         @if (isPollingActive()) {
-          <span>⏸️ توقف پایش خودکار</span>
+          <span><i class="pi pi-pause"></i> توقف پایش خودکار</span>
         } @else {
-          <span>▶️ ادامه پایش زنده</span>
+          <span><i class="pi pi-play"></i> ادامه پایش زنده</span>
         }
       </button>
 
@@ -43,7 +43,7 @@
         (click)="fetchJobsOnce()"
         [disabled]="isLoading()"
       >
-        <span>🔄 به‌روزرسانی فوری</span>
+        <span><i class="pi pi-refresh"></i> به‌روزرسانی فوری</span>
       </button>
     </div>
   </header>
@@ -127,7 +127,7 @@
                 <div class="queue-job-item item-running">
                   <div class="job-item-main">
                     <div class="job-conn-row">
-                      <span class="job-db-icon">🗄️</span>
+                      <span class="job-db-icon"><i class="pi pi-database"></i></span>
                       <strong class="job-conn-name">{{ job.connection_name || 'پایگاه داده' }}</strong>
                       <span class="badge badge-status-running">در حال اجرا</span>
                       @if ((job.priority || 0) >= 10) {
@@ -176,7 +176,7 @@
 
                   <div class="job-item-main">
                     <div class="job-conn-row">
-                      <span class="job-db-icon">🗄️</span>
+                      <span class="job-db-icon"><i class="pi pi-database"></i></span>
                       <strong class="job-conn-name">{{ job.connection_name || 'پایگاه داده' }}</strong>
                       <span class="badge badge-status-queued">در صف انتظار</span>
                       @if ((job.priority || 0) >= 10) {
@@ -318,7 +318,7 @@
                 </td>
                 <td>
                   <div class="metrics-cell mono-font">
-                    <span>📊 {{ job.tables_scanned }} جدول / {{ job.columns_scanned }} ستون</span>
+                    <span><i class="pi pi-chart-bar"></i> {{ job.tables_scanned }} جدول / {{ job.columns_scanned }} ستون</span>
                     @if (job.changes_detected > 0) {
                       <span class="changes-badge">+{{ job.changes_detected }} تغییر</span>
                     }
@@ -378,7 +378,7 @@
                     (click)="openDiagnostics(job.id)"
                     title="مشاهده جزئیات خطا و تشخیص"
                   >
-                    🔍 تشخیص
+                    <i class="pi pi-search"></i> تشخیص
                   </button>
 
                   <!-- Retry Button (for Failed or Partial Failure jobs) -->
@@ -393,7 +393,7 @@
                       @if (retryingJobId() === job.id) {
                         <span>در حال تکرار...</span>
                       } @else {
-                        <span>🔄 تکرار</span>
+                        <span><i class="pi pi-refresh"></i> تکرار</span>
                       }
                     </button>
                   }

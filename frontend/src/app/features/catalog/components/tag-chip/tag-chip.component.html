@@ -6,7 +6,7 @@
   [title]="tag().description || tag().name"
 >
   @if (tag().is_governed) {
-    <span class="governed-badge" title="Governed Tag">🛡️</span>
+    <span class="governed-badge" title="Governed Tag"><i class="pi pi-shield"></i></span>
   }
   <span class="tag-name">{{ tag().name }}</span>
   @if (removable()) {

@@ -53,6 +53,7 @@ from backend.src.models.identity import Group, GroupRole, Role, User, UserGroup,
 from backend.src.models.rbac import (
     Category,
     CategoryAssignment,
+    CategoryClosure,
     EntityType,
     PermissionAction,
     PermissionEffect,
@@ -435,6 +436,21 @@ async def seed_all_demo_data() -> None:
                 )
                 session.add(new_child)
                 cat_map[c_spec["name"]] = new_child
+        await session.flush()
+
+        # Populate category_closure idempotently for O(1) hierarchy RBAC lookups
+        closure_pairs = [(root_cat.id, root_cat.id, 0)]
+        for c_spec in child_cats:
+            child_obj = cat_map[c_spec["name"]]
+            closure_pairs.append((child_obj.id, child_obj.id, 0))
+            closure_pairs.append((root_cat.id, child_obj.id, 1))
+        for anc_id, desc_id, depth in closure_pairs:
+            cl_stmt = select(CategoryClosure).where(
+                CategoryClosure.ancestor_id == anc_id,
+                CategoryClosure.descendant_id == desc_id,
+            )
+            if not (await session.execute(cl_stmt)).scalar_one_or_none():
+                session.add(CategoryClosure(ancestor_id=anc_id, descendant_id=desc_id, depth=depth))
         await session.flush()
 
         # =====================================================================

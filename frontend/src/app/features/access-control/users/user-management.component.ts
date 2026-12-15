@@ -9,6 +9,8 @@ import {
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
+import { forkJoin, of } from 'rxjs';
+import { catchError, finalize, switchMap } from 'rxjs/operators';
 import { HasPermissionDirective } from '../../../core/directives/has-permission.directive';
 import { UserManagementService } from '../services/user-management.service';
 import { RoleManagementService } from '../services/role-management.service';
@@ -188,23 +190,21 @@ export class UserManagementComponent implements OnInit {
   });
 
   paginatedUsers = computed<UserRowViewModel[]>(() => {
-    const all = this.filteredUsers();
-    const start = (this.currentPage() - 1) * this.pageSize();
-    return all.slice(start, start + this.pageSize());
+    return this.filteredUsers();
   });
 
   totalPages = computed<number>(() => {
-    const count = this.filteredUsers().length;
+    const count = this.totalUsers();
     return Math.max(1, Math.ceil(count / this.pageSize()));
   });
 
   pageDisplayStart = computed<number>(() => {
-    if (this.filteredUsers().length === 0) return 0;
+    if (this.totalUsers() === 0) return 0;
     return (this.currentPage() - 1) * this.pageSize() + 1;
   });
 
   pageDisplayEnd = computed<number>(() => {
-    return Math.min(this.currentPage() * this.pageSize(), this.filteredUsers().length);
+    return Math.min(this.currentPage() * this.pageSize(), this.totalUsers());
   });
 
   readonly Math = Math;
@@ -219,29 +219,39 @@ export class UserManagementComponent implements OnInit {
     this.isLoading.set(true);
     this.errorMessage.set(null);
 
-    this.userService.getUsers({ page: 1, page_size: 1000 }).subscribe({
-      next: (resp) => {
-        this.isLoading.set(false);
-        const items = Array.isArray(resp) ? resp : resp.items || [];
-        this.rawUsers.set(items);
-        this.totalUsers.set(items.length);
+    const search = this.searchTerm().trim();
+    const status = this.filterStatus();
 
-        // If a user was previously selected, refresh selection
-        const current = this.selectedUser();
-        if (current) {
-          const fresh = items.find((u) => u.id === current.id);
-          if (fresh) {
-            this.selectUser(fresh);
+    this.userService
+      .getUsers({
+        page: this.currentPage(),
+        page_size: this.pageSize(),
+        ...(search ? { search } : {}),
+        ...(status && status !== 'ALL' ? { status } : {}),
+      })
+      .subscribe({
+        next: (resp) => {
+          this.isLoading.set(false);
+          const items = Array.isArray(resp) ? resp : resp.items || [];
+          const total = Array.isArray(resp) ? items.length : resp.total ?? items.length;
+          this.rawUsers.set(items);
+          this.totalUsers.set(total);
+
+          const current = this.selectedUser();
+          if (current) {
+            const fresh = items.find((u) => u.id === current.id);
+            if (fresh) {
+              this.selectUser(fresh);
+            }
+          } else if (items.length > 0 && !this.isCreateMode()) {
+            this.selectUser(items[0]);
           }
-        } else if (items.length > 0 && !this.isCreateMode()) {
-          this.selectUser(items[0]);
-        }
-      },
-      error: (err) => {
-        this.isLoading.set(false);
-        this.showError(err?.error?.detail || 'خطا در بارگذاری لیست کاربران.');
-      },
-    });
+        },
+        error: (err) => {
+          this.isLoading.set(false);
+          this.showError(err?.error?.detail || 'خطا در بارگذاری لیست کاربران.');
+        },
+      });
   }
 
   loadRoles(): void {
@@ -253,8 +263,9 @@ export class UserManagementComponent implements OnInit {
 
   loadPhysicalTree(): void {
     this.userService.getCategoryTree().subscribe({
-      next: (tree) => {
-        this.categoryTree.set(tree || []);
+      next: (res: any) => {
+        const tree = Array.isArray(res) ? res : (res?.items || []);
+        this.categoryTree.set(tree);
         const rootIds = new Set<string>();
         rootIds.add('uncategorized');
         const collectIds = (nodes: any[]) => {
@@ -265,7 +276,7 @@ export class UserManagementComponent implements OnInit {
             }
           }
         };
-        collectIds(tree || []);
+        collectIds(tree);
         this.expandedCategoryIds.set(rootIds);
       },
       error: () => {},
@@ -277,8 +288,21 @@ export class UserManagementComponent implements OnInit {
     });
 
     this.userService.getPhysicalTree().subscribe({
-      next: (tree) => {
-        this.physicalTree.set(tree);
+      next: (res: any) => {
+        const items = Array.isArray(res)
+          ? res
+          : (res?.items || []).map((item: any) => ({
+              id: item.id,
+              name: item.name,
+              database_name: item.metadata?.database_name ?? item.name,
+              engine_type: item.metadata?.engine_type ?? '',
+              host: item.metadata?.host ?? null,
+              port: item.metadata?.port ?? null,
+              owner: item.metadata?.owner ?? null,
+              is_active: item.metadata?.is_active ?? true,
+              schemas: [],
+            }));
+        this.physicalTree.set(items);
       },
       error: () => {},
     });
@@ -403,17 +427,20 @@ export class UserManagementComponent implements OnInit {
 
   onFilterChanged(): void {
     this.currentPage.set(1);
+    this.loadUsers();
   }
 
   goToPage(p: number): void {
     if (p >= 1 && p <= this.totalPages()) {
       this.currentPage.set(p);
+      this.loadUsers();
     }
   }
 
   changePageSize(newSize: number): void {
     this.pageSize.set(newSize);
     this.currentPage.set(1);
+    this.loadUsers();
   }
 
   // --- Role Management in Form ---
@@ -565,53 +592,37 @@ export class UserManagementComponent implements OnInit {
         role_ids: this.formSelectedRoleIds(),
       };
 
-      this.userService.createUser(createDto).subscribe({
-        next: (created) => {
-          // Assign databases
-          const dbIds = Array.from(this.formSelectedDatabaseIds());
-          this.userService.updateUserAssignedDatabases(created.id, dbIds).subscribe({
-            next: () => {
-              // Assign direct permissions
-              const permPayload = Array.from(this.userDirectPermissions()).map((act) => ({
-                resource_type: 'GLOBAL',
-                resource_id: null,
-                action: act,
-                effect: 'ALLOW',
-              }));
-              this.userService.bulkUpdateUserPermissions(created.id, permPayload).subscribe({
-                next: () => {
-                  this.isSaving.set(false);
-                  this.showSuccess(`کاربر «${created.full_name}» با موفقیت تعریف و دسترسی‌ها ثبت گردید.`);
-                  this.isCreateMode.set(false);
-                  this.currentPage.set(1);
-                  this.loadUsers();
-                  this.selectUser(created);
-                },
-                error: (err) => {
-                  this.isSaving.set(false);
-                  this.showError(`کاربر تعریف شد اما در ذخیره مجوزهای اختصاصی خطایی رخ داد: ${err?.error?.detail || err?.message || ''}`);
-                  this.isCreateMode.set(false);
-                  this.currentPage.set(1);
-                  this.loadUsers();
-                  this.selectUser(created);
-                },
-              });
-            },
-            error: (err) => {
-              this.isSaving.set(false);
-              this.showError(`کاربر «${created.full_name}» تعریف شد، اما در تخصیص دیتابیس خطایی رخ داد: ${err?.error?.detail || err?.message || ''}`);
-              this.isCreateMode.set(false);
-              this.currentPage.set(1);
-              this.loadUsers();
-              this.selectUser(created);
-            },
-          });
-        },
-        error: (err) => {
-          this.isSaving.set(false);
-          this.showError(err?.error?.detail || err?.message || 'خطا در ثبت کاربر جدید.');
-        },
-      });
+      const dbIds = Array.from(this.formSelectedDatabaseIds());
+      const permPayload = Array.from(this.userDirectPermissions()).map((act) => ({
+        resource_type: 'GLOBAL',
+        resource_id: null,
+        action: act,
+        effect: 'ALLOW',
+      }));
+
+      this.userService
+        .createUser(createDto)
+        .pipe(
+          switchMap((created) =>
+            forkJoin([
+              this.userService.updateUserAssignedDatabases(created.id, dbIds),
+              this.userService.bulkUpdateUserPermissions(created.id, permPayload),
+            ]).pipe(switchMap(() => of(created))),
+          ),
+          finalize(() => this.isSaving.set(false)),
+        )
+        .subscribe({
+          next: (created) => {
+            this.showSuccess(`کاربر «${created.full_name}» با موفقیت تعریف و دسترسی‌ها ثبت گردید.`);
+            this.isCreateMode.set(false);
+            this.currentPage.set(1);
+            this.loadUsers();
+            this.selectUser(created);
+          },
+          error: (err) => {
+            this.showError(err?.error?.detail || err?.message || 'خطا در ثبت کاربر جدید.');
+          },
+        });
     } else {
       const user = this.selectedUser();
       if (!user) {
@@ -627,62 +638,39 @@ export class UserManagementComponent implements OnInit {
         phone: this.formPhone().trim() ? this.formPhone().trim() : '',
         role_ids: this.formSelectedRoleIds(),
       };
+      const dbIds = Array.from(this.formSelectedDatabaseIds());
+      const permPayload = Array.from(this.userDirectPermissions()).map((act) => ({
+        resource_type: 'GLOBAL',
+        resource_id: null,
+        action: act,
+        effect: 'ALLOW',
+      }));
+      const pwd = this.formPassword();
 
-      this.userService.updateUser(user.id, updateDto).subscribe({
-        next: (updated) => {
-          const dbIds = Array.from(this.formSelectedDatabaseIds());
-          this.userService.updateUserAssignedDatabases(updated.id, dbIds).subscribe({
-            next: () => {
-              const permPayload = Array.from(this.userDirectPermissions()).map((act) => ({
-                resource_type: 'GLOBAL',
-                resource_id: null,
-                action: act,
-                effect: 'ALLOW',
-              }));
-              this.userService.bulkUpdateUserPermissions(updated.id, permPayload).subscribe({
-                next: () => {
-                  // If password was provided, reset it
-                  if (this.formPassword() && this.formPassword().length >= 8) {
-                    this.userService.resetPassword(user.id, this.formPassword()).subscribe({
-                      next: () => {
-                        this.isSaving.set(false);
-                        this.isEditMode.set(false);
-                        this.showSuccess(`اطلاعات، مجوزها و دسترسی‌های کاربر «${updated.full_name}» با موفقیت ذخیره شد.`);
-                        this.loadUsers();
-                      },
-                      error: (err) => {
-                        this.isSaving.set(false);
-                        this.isEditMode.set(false);
-                        this.showError(`اطلاعات کاربر ذخیره شد اما بازنشانی رمز عبور با خطا مواجه شد: ${err?.error?.detail || err?.message || ''}`);
-                        this.loadUsers();
-                      },
-                    });
-                  } else {
-                    this.isSaving.set(false);
-                    this.isEditMode.set(false);
-                    this.showSuccess(`اطلاعات، مجوزها و دسترسی‌های کاربر «${updated.full_name}» با موفقیت به‌روزرسانی شد.`);
-                    this.loadUsers();
-                  }
-                },
-                error: (err) => {
-                  this.isSaving.set(false);
-                  this.showError(`اطلاعات کاربر ذخیره شد اما در ثبت مجوزهای اختصاصی خطایی رخ داد: ${err?.error?.detail || err?.message || ''}`);
-                  this.loadUsers();
-                },
-              });
-            },
-            error: (err) => {
-              this.isSaving.set(false);
-              this.showError(`اطلاعات کاربر ذخیره شد اما به‌روزرسانی دسترسی‌های پایگاه داده با خطا مواجه گردید: ${err?.error?.detail || err?.message || ''}`);
-              this.loadUsers();
-            },
-          });
-        },
-        error: (err) => {
-          this.isSaving.set(false);
-          this.showError(err?.error?.detail || err?.message || 'خطا در ویرایش اطلاعات کاربر.');
-        },
-      });
+      this.userService
+        .updateUser(user.id, updateDto)
+        .pipe(
+          switchMap((updated) =>
+            forkJoin([
+              this.userService.updateUserAssignedDatabases(updated.id, dbIds),
+              this.userService.bulkUpdateUserPermissions(updated.id, permPayload),
+              pwd && pwd.length >= 8
+                ? this.userService.resetPassword(user.id, pwd).pipe(catchError(() => of(null)))
+                : of(null),
+            ]).pipe(switchMap(() => of(updated))),
+          ),
+          finalize(() => this.isSaving.set(false)),
+        )
+        .subscribe({
+          next: (updated) => {
+            this.isEditMode.set(false);
+            this.showSuccess(`اطلاعات، مجوزها و دسترسی‌های کاربر «${updated.full_name}» با موفقیت به‌روزرسانی شد.`);
+            this.loadUsers();
+          },
+          error: (err) => {
+            this.showError(err?.error?.detail || err?.message || 'خطا در ویرایش اطلاعات کاربر.');
+          },
+        });
     }
   }
 

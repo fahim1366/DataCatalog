@@ -1,18 +1,33 @@
 ﻿=== FILE: D:\datacatalog\backend\src\models\ai_embeddings.py ===
 from __future__ import annotations
 
+import enum
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING, List
+from typing import TYPE_CHECKING, Any, List, Optional
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, text
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, text
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.types import UserDefinedType
 
 from backend.src.models.base import Base
 
 if TYPE_CHECKING:
     from backend.src.models.catalog import CatalogTable
+    from backend.src.models.identity import User
+
+
+class VectorType(UserDefinedType):
+    """Lightweight SQLAlchemy type mapping for pgvector `vector(dim)`."""
+
+    cache_ok = True
+
+    def __init__(self, dim: int = 1024) -> None:
+        self.dim = dim
+
+    def get_col_spec(self, **kw: Any) -> str:
+        return f"vector({self.dim})"
 
 
 class CatalogTableEmbedding(Base):
@@ -33,6 +48,11 @@ class CatalogTableEmbedding(Base):
         default=list,
         server_default=text("'[]'::jsonb"),
     )
+    embedding_vec: Mapped[Optional[Any]] = mapped_column(
+        VectorType(1024),
+        nullable=True,
+        deferred=True,
+    )
     model_name: Mapped[str] = mapped_column(String(100), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -42,6 +62,237 @@ class CatalogTableEmbedding(Base):
     )
 
     table: Mapped["CatalogTable"] = relationship("CatalogTable")
+
+
+class KnowledgeScopeType(str, enum.Enum):
+    GLOBAL = "GLOBAL"
+    DATABASE = "DATABASE"
+    SCHEMA = "SCHEMA"
+    CATEGORY = "CATEGORY"
+
+
+class KnowledgeDocumentStatus(str, enum.Enum):
+    PENDING = "PENDING"
+    INDEXING = "INDEXING"
+    READY = "READY"
+    FAILED = "FAILED"
+
+
+class KnowledgeDocument(Base):
+    """Project knowledge document (PDF, DOCX, MD, TXT) scoped by RBAC."""
+
+    __tablename__ = "knowledge_documents"
+    __table_args__ = (
+        CheckConstraint(
+            "scope_type IN ('GLOBAL', 'DATABASE', 'SCHEMA', 'CATEGORY')",
+            name="ck_knowledge_documents_scope_type",
+        ),
+        CheckConstraint(
+            "status IN ('PENDING', 'INDEXING', 'READY', 'FAILED')",
+            name="ck_knowledge_documents_status",
+        ),
+        CheckConstraint(
+            "(scope_type = 'GLOBAL' AND scope_id IS NULL) OR (scope_type <> 'GLOBAL' AND scope_id IS NOT NULL)",
+            name="ck_knowledge_documents_global_scope_id",
+        ),
+        Index("ix_knowledge_documents_scope", "scope_type", "scope_id"),
+        Index("ix_knowledge_documents_status", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    file_size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    sha256_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    storage_path: Mapped[str] = mapped_column(String(512), nullable=False)
+    scope_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    scope_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=KnowledgeDocumentStatus.PENDING.value,
+        server_default=text("'PENDING'"),
+    )
+    chunk_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    uploaded_by_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("clock_timestamp()"),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("clock_timestamp()"),
+        onupdate=text("clock_timestamp()"),
+    )
+
+    uploaded_by: Mapped[Optional["User"]] = relationship("User", foreign_keys=[uploaded_by_id])
+    chunks: Mapped[List["KnowledgeDocumentChunk"]] = relationship(
+        "KnowledgeDocumentChunk",
+        back_populates="document",
+        cascade="all, delete-orphan",
+    )
+
+
+class KnowledgeDocumentChunk(Base):
+    """Indexed text chunk belonging to a KnowledgeDocument."""
+
+    __tablename__ = "knowledge_document_chunks"
+    __table_args__ = (
+        Index("uq_knowledge_chunks_doc_idx", "document_id", "chunk_index", unique=True),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("knowledge_documents.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    page_number: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    content_text: Mapped[str] = mapped_column(Text, nullable=False)
+    embedding_jsonb: Mapped[List[float]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    embedding_vec: Mapped[Optional[Any]] = mapped_column(
+        VectorType(1024),
+        nullable=True,
+        deferred=True,
+    )
+    search_vector: Mapped[Optional[Any]] = mapped_column(
+        TSVECTOR,
+        nullable=True,
+        deferred=True,
+    )
+
+    document: Mapped["KnowledgeDocument"] = relationship("KnowledgeDocument", back_populates="chunks")
+
+=== FILE: D:\datacatalog\backend\src\models\async_jobs.py ===
+from __future__ import annotations
+
+import enum
+import uuid
+from datetime import datetime
+from typing import Any, Dict, Optional
+
+from sqlalchemy import DateTime, Enum as SAEnum, ForeignKey, Index, Integer, String, Text, text
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from backend.src.models.base import Base
+
+
+class AsyncJobType(str, enum.Enum):
+    CATALOG_EXPORT = "CATALOG_EXPORT"
+    AI_DESCRIPTION_GEN = "AI_DESCRIPTION_GEN"
+
+
+class AsyncJobStatus(str, enum.Enum):
+    PENDING = "PENDING"
+    RUNNING = "RUNNING"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+    EXPIRED = "EXPIRED"
+
+
+class AsyncJob(Base):
+    """Durable background job record for async Celery catalog exports and AI description generation."""
+
+    __tablename__ = "async_jobs"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("uuid_generate_v4()"),
+    )
+    job_type: Mapped[AsyncJobType] = mapped_column(
+        SAEnum(AsyncJobType, name="async_job_type_enum", create_type=False),
+        nullable=False,
+    )
+    status: Mapped[AsyncJobStatus] = mapped_column(
+        SAEnum(AsyncJobStatus, name="async_job_status_enum", create_type=False),
+        nullable=False,
+        default=AsyncJobStatus.PENDING,
+        server_default=text("'PENDING'"),
+    )
+    created_by_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    target_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=True,
+    )
+    params_json: Mapped[Dict[str, Any]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
+    progress_current: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    progress_total: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    result_path: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    result_meta_json: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSONB, nullable=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("clock_timestamp()"),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("clock_timestamp()"),
+        onupdate=text("clock_timestamp()"),
+    )
+
+    __table_args__ = (
+        Index("idx_async_jobs_user_created", "created_by_user_id", created_at.desc()),
+        Index(
+            "idx_async_jobs_status_expires",
+            "status",
+            "expires_at",
+            postgresql_where=text("status = 'COMPLETED'"),
+        ),
+    )
 
 === FILE: D:\datacatalog\backend\src\models\audit.py ===
 from __future__ import annotations
@@ -277,7 +528,7 @@ class CatalogTable(Base):
     effective_description: Mapped[Optional[str]] = mapped_column(
         Text,
         Computed(
-            "COALESCE(NULLIF(source_description, ''), approved_description)",
+            "COALESCE(NULLIF(approved_description, ''), NULLIF(source_description, ''), NULLIF(ai_suggested_description, ''))",
             persisted=True,
         ),
         nullable=True,
@@ -298,7 +549,10 @@ class CatalogTable(Base):
     search_vector: Mapped[Optional[str]] = mapped_column(
         TSVECTOR,
         Computed(
-            "to_tsvector('english', coalesce(name, '') || ' ' || coalesce(source_description, '') || ' ' || coalesce(approved_description, '') || ' ' || coalesce(owner, ''))",
+            "setweight(to_tsvector('simple', normalize_persian_text(coalesce(name, ''))), 'A') || "
+            "setweight(to_tsvector('english', coalesce(name, '')), 'A') || "
+            "setweight(to_tsvector('simple', normalize_persian_text(coalesce(approved_description, '') || ' ' || coalesce(source_description, '') || ' ' || coalesce(ai_suggested_description, '') || ' ' || coalesce(owner, ''))), 'B') || "
+            "setweight(to_tsvector('english', coalesce(approved_description, '') || ' ' || coalesce(source_description, '') || ' ' || coalesce(ai_suggested_description, '') || ' ' || coalesce(owner, '')), 'B')",
             persisted=True,
         ),
         nullable=True,
@@ -409,6 +663,9 @@ class CatalogColumn(Base):
     ai_suggested_description: Mapped[Optional[str]] = mapped_column(
         Text, nullable=True
     )
+    ai_suggested_descriptions: Mapped[Optional[List[str]]] = mapped_column(
+        JSONB, nullable=True
+    )
     description_source: Mapped[str] = mapped_column(
         String(50), nullable=False, default="SOURCE_DB", server_default=text("'SOURCE_DB'")
     )
@@ -426,7 +683,7 @@ class CatalogColumn(Base):
     effective_description: Mapped[Optional[str]] = mapped_column(
         Text,
         Computed(
-            "COALESCE(NULLIF(source_description, ''), approved_description)",
+            "COALESCE(NULLIF(approved_description, ''), NULLIF(source_description, ''), NULLIF(ai_suggested_description, ''))",
             persisted=True,
         ),
         nullable=True,
@@ -453,7 +710,10 @@ class CatalogColumn(Base):
     search_vector: Mapped[Optional[str]] = mapped_column(
         TSVECTOR,
         Computed(
-            "to_tsvector('english', coalesce(name, '') || ' ' || coalesce(data_type, '') || ' ' || coalesce(source_description, '') || ' ' || coalesce(approved_description, ''))",
+            "setweight(to_tsvector('simple', normalize_persian_text(coalesce(name, ''))), 'A') || "
+            "setweight(to_tsvector('english', coalesce(name, '')), 'A') || "
+            "setweight(to_tsvector('simple', normalize_persian_text(coalesce(data_type, '') || ' ' || coalesce(approved_description, '') || ' ' || coalesce(source_description, '') || ' ' || coalesce(ai_suggested_description, ''))), 'B') || "
+            "setweight(to_tsvector('english', coalesce(data_type, '') || ' ' || coalesce(approved_description, '') || ' ' || coalesce(source_description, '') || ' ' || coalesce(ai_suggested_description, '')), 'B')",
             persisted=True,
         ),
         nullable=True,
@@ -675,10 +935,12 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     String,
     Text,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -688,6 +950,7 @@ from backend.src.models.base import Base
 
 if TYPE_CHECKING:
     from backend.src.models.catalog import DatabaseSchema
+    from backend.src.models.identity import User
     from backend.src.models.sync_jobs import SyncJob
 
 
@@ -734,6 +997,18 @@ class DatabaseConnection(Base):
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("true")
     )
+    assigned_expert_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    assigned_expert_name: Mapped[Optional[str]] = mapped_column(
+        String(255), nullable=True
+    )
+    assigned_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("clock_timestamp()")
     )
@@ -756,6 +1031,14 @@ class DatabaseConnection(Base):
     )
     sync_jobs: Mapped[List["SyncJob"]] = relationship(
         "SyncJob",
+        back_populates="connection",
+        cascade="all, delete-orphan",
+    )
+    assigned_expert: Mapped[Optional["User"]] = relationship(
+        "User", foreign_keys=[assigned_expert_id]
+    )
+    user_annotations: Mapped[List["DbUserAnnotation"]] = relationship(
+        "DbUserAnnotation",
         back_populates="connection",
         cascade="all, delete-orphan",
     )
@@ -810,6 +1093,49 @@ class SyncSchedule(Base):
     )
     sync_jobs: Mapped[List["SyncJob"]] = relationship(
         "SyncJob", back_populates="schedule"
+    )
+
+
+class DbUserAnnotation(Base):
+    __tablename__ = "db_user_annotations"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    connection_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("database_connections.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    db_username: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    updated_by_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=text("clock_timestamp()"),
+        onupdate=text("clock_timestamp()"),
+        nullable=False,
+    )
+
+    connection: Mapped["DatabaseConnection"] = relationship(
+        "DatabaseConnection", back_populates="user_annotations"
+    )
+    updated_by: Mapped[Optional["User"]] = relationship(
+        "User", foreign_keys=[updated_by_id]
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "connection_id",
+            "db_username",
+            name="uq_db_user_annotations_conn_user",
+        ),
+        Index("ix_db_user_annotations_connection_id", "connection_id"),
     )
 
 
@@ -1056,6 +1382,7 @@ from sqlalchemy import (
     Enum,
     ForeignKey,
     Index,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -1106,6 +1433,7 @@ class EntityType(str, enum.Enum):
     USER = "USER"
     ROLE = "ROLE"
     CATEGORY = "CATEGORY"
+    KNOWLEDGE_DOCUMENT = "KNOWLEDGE_DOCUMENT"
 
 
 class PermissionRule(Base):
@@ -1258,6 +1586,32 @@ class CategoryAssignment(Base):
             "category_id", "entity_type", "entity_id", name="uq_cat_assign"
         ),
         Index("idx_cat_assign_lookup", "entity_type", "entity_id", "category_id"),
+    )
+
+
+class CategoryClosure(Base):
+    """Transitive closure table for O(1) category hierarchy RBAC and ancestry lookups."""
+
+    __tablename__ = "category_closure"
+
+    ancestor_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("categories.id", ondelete="CASCADE"),
+        primary_key=True,
+        nullable=False,
+    )
+    descendant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("categories.id", ondelete="CASCADE"),
+        primary_key=True,
+        nullable=False,
+    )
+    depth: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("depth >= 0", name="ck_category_closure_depth_non_negative"),
+        Index("idx_category_closure_descendant_ancestor", "descendant_id", "ancestor_id"),
+        Index("idx_category_closure_ancestor_depth", "ancestor_id", "depth", "descendant_id"),
     )
 
 === FILE: D:\datacatalog\backend\src\models\statistics.py ===
@@ -1571,7 +1925,14 @@ class SchemaChangeLog(Base):
 
 
 === FILE: D:\datacatalog\backend\src\models\__init__.py ===
-from backend.src.models.ai_embeddings import CatalogTableEmbedding
+from backend.src.models.ai_embeddings import (
+    CatalogTableEmbedding,
+    KnowledgeDocument,
+    KnowledgeDocumentChunk,
+    KnowledgeDocumentStatus,
+    KnowledgeScopeType,
+)
+from backend.src.models.async_jobs import AsyncJob, AsyncJobStatus, AsyncJobType
 from backend.src.models.audit import AuditLog
 from backend.src.models.base import Base
 from backend.src.models.catalog import (
@@ -1584,11 +1945,17 @@ from backend.src.models.catalog import (
     Tag,
     TagAssignment,
 )
-from backend.src.models.connections import DatabaseConnection, DatabaseEngine, SyncSchedule
+from backend.src.models.connections import (
+    DatabaseConnection,
+    DatabaseEngine,
+    DbUserAnnotation,
+    SyncSchedule,
+)
 from backend.src.models.identity import Group, GroupRole, Role, User, UserGroup, UserRole, UserStatus
 from backend.src.models.rbac import (
     Category,
     CategoryAssignment,
+    CategoryClosure,
     EntityType,
     PermissionAction,
     PermissionEffect,
@@ -1620,10 +1987,12 @@ __all__ = [
     "ResourceType",
     "Category",
     "CategoryAssignment",
+    "CategoryClosure",
     "EntityType",
     # Connections
     "DatabaseConnection",
     "DatabaseEngine",
+    "DbUserAnnotation",
     "SyncSchedule",
     # Sync Jobs & Statistics
     "SyncJob",
@@ -1647,6 +2016,14 @@ __all__ = [
     "AuditLog",
     # AI Embeddings
     "CatalogTableEmbedding",
+    "KnowledgeDocument",
+    "KnowledgeDocumentChunk",
+    "KnowledgeDocumentStatus",
+    "KnowledgeScopeType",
+    # Async Jobs
+    "AsyncJob",
+    "AsyncJobType",
+    "AsyncJobStatus",
 ]
 
 === FILE: D:\datacatalog\backend\src\core\celery_app.py ===
@@ -1684,6 +2061,7 @@ task_routes = {
     "backend.src.services.workers.tasks.execute_metadata_sync_task": {"queue": QUEUE_BULK},
     "backend.src.services.workers.tasks.test_connection_task": {"queue": QUEUE_FAST},
     "backend.src.services.workers.tasks.manual_metadata_sync_task": {"queue": QUEUE_PRIORITY},
+    "backend.src.services.workers.tasks.index_knowledge_document_task": {"queue": QUEUE_BULK},
 }
 
 celery_app.conf.update(
@@ -1767,10 +2145,16 @@ class Settings(BaseSettings):
     # Security & Cryptography
     CATALOG_MASTER_KEK: str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
     ENCRYPTION_KEY: Optional[str] = None
+    ENVELOPE_MASTER_KEK: Optional[str] = None
     JWT_SECRET_KEY: str = "change-this-in-production-to-a-secure-jwt-secret-key"
     SECRET_KEY: Optional[str] = None
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+
+    # Export Storage
+    EXPORT_STORAGE_DIR: str = "/var/lib/datacatalog/exports"
+    KNOWLEDGE_STORAGE_DIR: str = "/var/lib/datacatalog/knowledge"
+    KNOWLEDGE_MAX_FILE_SIZE_BYTES: int = 20 * 1024 * 1024
 
     # Redis & Celery Distributed Broker Configuration
     REDIS_URL: str = "redis://redis:6379/0"
@@ -1781,7 +2165,7 @@ class Settings(BaseSettings):
     OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
     OLLAMA_LLM_MODEL: str = "qwen2.5:7b"
     OLLAMA_EMBED_MODEL: str = "bge-m3"
-    OLLAMA_TIMEOUT_SECONDS: float = 45.0
+    OLLAMA_TIMEOUT_SECONDS: float = 180.0
     AI_SAMPLING_ENABLED: bool = True
     AI_SAMPLE_ROWS_LIMIT: int = 5
 
@@ -1799,10 +2183,15 @@ class Settings(BaseSettings):
         else:
             self.SECRET_KEY = self.JWT_SECRET_KEY
 
-        if self.ENCRYPTION_KEY:
+        if self.ENVELOPE_MASTER_KEK:
+            self.CATALOG_MASTER_KEK = self.ENVELOPE_MASTER_KEK
+            self.ENCRYPTION_KEY = self.ENVELOPE_MASTER_KEK
+        elif self.ENCRYPTION_KEY:
             self.CATALOG_MASTER_KEK = self.ENCRYPTION_KEY
+            self.ENVELOPE_MASTER_KEK = self.ENCRYPTION_KEY
         else:
             self.ENCRYPTION_KEY = self.CATALOG_MASTER_KEK
+            self.ENVELOPE_MASTER_KEK = self.CATALOG_MASTER_KEK
 
         env = (self.ENVIRONMENT or "").strip().lower()
         if env in ("production", "prod"):
@@ -2045,58 +2434,197 @@ async def dispose_engine() -> None:
     """Disposes all connection pool sockets cleanly during application shutdown."""
     await engine.dispose()
 
+=== FILE: D:\datacatalog\backend\src\core\redis_lock.py ===
+from __future__ import annotations
 
-async def ensure_ai_embeddings_schema(target_engine: AsyncEngine) -> bool:
-    """
-    Safely initializes pgvector (when available) and creates the catalog_table_embeddings table.
-    Returns True if pgvector extension is active, False otherwise.
-    Never fails startup if pgvector OS extension is not installed.
-    """
-    from backend.src.models.ai_embeddings import CatalogTableEmbedding
-    from backend.src.models.base import Base
+import logging
+import uuid
+from contextlib import asynccontextmanager, contextmanager
+from typing import Any, AsyncIterator, Iterator, Optional
 
-    vector_enabled = False
-    async with target_engine.begin() as conn:
+from fastapi import HTTPException, status
+from redis.exceptions import RedisError
+
+logger = logging.getLogger(__name__)
+
+_RELEASE_LUA = """
+if redis.call("get", KEYS[1]) == ARGV[1] then
+    return redis.call("del", KEYS[1])
+else
+    return 0
+end
+""".strip()
+
+
+@asynccontextmanager
+async def acquire_redis_lock(
+    redis_client: Any,
+    key: str,
+    ttl_seconds: int = 300,
+) -> AsyncIterator[Optional[str]]:
+    """
+    Async distributed lock using Redis SET NX EX and atomic Lua token-checked release.
+    Yields the lock token string if acquired, or None if already held.
+    Fails closed with HTTP 503 if Redis is unreachable.
+    """
+    if redis_client is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="ط³ط±ظˆغŒط³ ظ‚ظپظ„ طھظˆط²غŒط¹â€Œط´ط¯ظ‡ (Redis) ط¯ط± ط¯ط³طھط±ط³ ظ†غŒط³طھ.",
+        )
+
+    token = uuid.uuid4().hex
+    try:
+        acquired = await redis_client.set(key, token, nx=True, ex=ttl_seconds)
+    except (RedisError, OSError) as exc:
+        logger.error("Redis distributed lock acquisition failed for key=%s: %s", key, exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="ط³ط±ظˆغŒط³ ظ‚ظپظ„ طھظˆط²غŒط¹â€Œط´ط¯ظ‡ (Redis) ط¯ط± ط¯ط³طھط±ط³ ظ†غŒط³طھ.",
+        ) from exc
+
+    if not acquired:
+        yield None
+        return
+
+    try:
+        yield token
+    finally:
         try:
-            async with conn.begin_nested():
-                await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector;"))
-        except Exception as exc:
-            logger.info("pgvector extension not available (falling back to JSONB embeddings): %s", exc)
+            await redis_client.eval(_RELEASE_LUA, 1, key, token)
+        except (RedisError, OSError) as exc:
+            logger.warning("Redis distributed lock release failed for key=%s: %s", key, exc)
 
-        await conn.run_sync(
-            lambda sync_conn: Base.metadata.create_all(
-                bind=sync_conn,
-                tables=[CatalogTableEmbedding.__table__],
-                checkfirst=True,
-            )
+
+@contextmanager
+def acquire_sync_redis_lock(
+    redis_client: Any,
+    key: str,
+    ttl_seconds: int = 600,
+) -> Iterator[Optional[str]]:
+    """
+    Synchronous distributed lock for Celery workers using Redis SET NX EX and atomic Lua release.
+    Yields the lock token string if acquired, or None if already held.
+    Fails closed with HTTP 503 if Redis is unreachable.
+    """
+    if redis_client is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="ط³ط±ظˆغŒط³ ظ‚ظپظ„ طھظˆط²غŒط¹â€Œط´ط¯ظ‡ (Redis) ط¯ط± ط¯ط³طھط±ط³ ظ†غŒط³طھ.",
         )
 
-        ext_res = await conn.execute(
-            text("SELECT 1 FROM pg_extension WHERE extname = 'vector';")
+    token = uuid.uuid4().hex
+    try:
+        acquired = redis_client.set(key, token, nx=True, ex=ttl_seconds)
+    except (RedisError, OSError) as exc:
+        logger.error("Sync Redis distributed lock acquisition failed for key=%s: %s", key, exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="ط³ط±ظˆغŒط³ ظ‚ظپظ„ طھظˆط²غŒط¹â€Œط´ط¯ظ‡ (Redis) ط¯ط± ط¯ط³طھط±ط³ ظ†غŒط³طھ.",
+        ) from exc
+
+    if not acquired:
+        yield None
+        return
+
+    try:
+        yield token
+    finally:
+        try:
+            redis_client.eval(_RELEASE_LUA, 1, key, token)
+        except (RedisError, OSError) as exc:
+            logger.warning("Sync Redis distributed lock release failed for key=%s: %s", key, exc)
+
+=== FILE: D:\datacatalog\backend\src\core\ssrf.py ===
+from __future__ import annotations
+
+import ipaddress
+import socket
+from typing import Union
+
+from fastapi import HTTPException, status
+
+_IPAddr = Union[ipaddress.IPv4Address, ipaddress.IPv6Address]
+
+_LINK_LOCAL_V4 = ipaddress.ip_network("169.254.0.0/16")
+_UNSPECIFIED_V4 = ipaddress.ip_network("0.0.0.0/8")
+
+
+def _check_ip_allowed(ip: _IPAddr) -> None:
+    """Validate that a single IP address is not loopback, link-local, metadata, unspecified, multicast, or reserved."""
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+
+    if (
+        ip.is_loopback
+        or ip.is_link_local
+        or ip.is_unspecified
+        or ip.is_multicast
+        or ip.is_reserved
+        or (isinstance(ip, ipaddress.IPv4Address) and (ip in _LINK_LOCAL_V4 or ip in _UNSPECIFIED_V4))
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="ط¢ط¯ط±ط³ ظ…غŒط²ط¨ط§ظ† ظ†ط§ظ…ط¹طھط¨ط± ط§ط³طھ: ط¯ط³طھط±ط³غŒ ط¨ظ‡ ظ…ط­ط¯ظˆط¯ظ‡â€Œظ‡ط§غŒ ط¯ط§ط®ظ„غŒ/ظ…ط­ظ„غŒ غŒط§ ظ…طھط§ط¯غŒطھط§ ظ…ط¬ط§ط² ظ†غŒط³طھ.",
         )
-        vector_enabled = ext_res.scalar_one_or_none() is not None
 
-        if vector_enabled:
-            try:
-                async with conn.begin_nested():
-                    await conn.execute(
-                        text("ALTER TABLE catalog_table_embeddings ADD COLUMN IF NOT EXISTS embedding_vec vector;")
-                    )
-            except Exception as exc:
-                logger.warning("Could not add embedding_vec column: %s", exc)
 
-            try:
-                async with conn.begin_nested():
-                    await conn.execute(
-                        text(
-                            "CREATE INDEX IF NOT EXISTS idx_catalog_table_embeddings_vec_hnsw "
-                            "ON catalog_table_embeddings USING hnsw (embedding_vec vector_cosine_ops);"
-                        )
-                    )
-            except Exception as exc:
-                logger.debug("Skipping HNSW index creation on untyped vector column: %s", exc)
+def validate_target_host(host: str) -> None:
+    """
+    Centralized SSRF host validator for database connections.
+    Allows public IPs and RFC 1918 private networks (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16)
+    while blocking localhost, loopback, link-local/cloud metadata, unspecified, multicast,
+    reserved, IPv4-mapped IPv6 bypasses, and unresolvable hostnames.
+    """
+    clean_host = (host or "").strip()
+    if clean_host.startswith("[") and clean_host.endswith("]"):
+        clean_host = clean_host[1:-1].strip()
 
-    return vector_enabled
+    if not clean_host:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="ط¢ط¯ط±ط³ ظ…غŒط²ط¨ط§ظ† ظ†ظ…غŒâ€Œطھظˆط§ظ†ط¯ ط®ط§ظ„غŒ ط¨ط§ط´ط¯.",
+        )
+
+    lowered = clean_host.lower().rstrip(".")
+    if lowered == "localhost" or lowered.endswith(".localhost"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="ط§طھطµط§ظ„ ط¨ظ‡ localhost ظ…ط¬ط§ط² ظ†غŒط³طھ.",
+        )
+
+    # Check if host is a literal IP address
+    try:
+        ip_obj = ipaddress.ip_address(clean_host)
+    except ValueError:
+        ip_obj = None
+
+    if ip_obj is not None:
+        _check_ip_allowed(ip_obj)
+        return
+
+    # Otherwise resolve hostname via DNS and validate all resolved IPs
+    try:
+        addr_info = socket.getaddrinfo(clean_host, None)
+    except socket.gaierror as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="ظ†ط§ظ… ظ…غŒط²ط¨ط§ظ† ظ‚ط§ط¨ظ„ طھظپع©غŒع© (DNS) ظ†غŒط³طھ.",
+        ) from exc
+
+    if not addr_info:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="ظ†ط§ظ… ظ…غŒط²ط¨ط§ظ† ظ‡غŒع† ط¢ط¯ط±ط³ IP ظ…ط¹طھط¨ط±غŒ ط¨ط±ظ†ع¯ط±ط¯ط§ظ†ط¯.",
+        )
+
+    for family, _, _, _, sockaddr in addr_info:
+        ip_str = sockaddr[0]
+        # Strip IPv6 scope id if present (e.g. fe80::1%eth0)
+        if "%" in ip_str:
+            ip_str = ip_str.split("%", 1)[0]
+        resolved_ip = ipaddress.ip_address(ip_str)
+        _check_ip_allowed(resolved_ip)
 
 === FILE: D:\datacatalog\backend\alembic\versions\001_users_and_rbac.py ===
 """Database Schema & Alembic Migration for Users and RBAC
@@ -2719,7 +3247,149 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_column('categories', 'status')
 
-=== FILE: D:\datacatalog\backend\alembic\versions\004_phase2_sync_and_stats.py ===
+=== FILE: D:\datacatalog\backend\alembic\versions\005_admin_governance_upgrade.py ===
+"""Admin governance upgrade: permissions, mongodb, curation, and user access constraints
+
+Revision ID: 005_admin_governance_upgrade
+Revises: 004_add_category_status
+Create Date: 2026-11-15
+"""
+from typing import Sequence, Union
+
+from alembic import op
+import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import UUID
+
+revision: str = '005_admin_governance_upgrade'
+down_revision: Union[str, None] = '004_add_category_status'
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    # 1. Update ENUM types outside transaction block
+    op.execute("COMMIT")
+    op.execute("ALTER TYPE permission_action_enum ADD VALUE IF NOT EXISTS 'MANAGE_CATEGORIES'")
+    op.execute("ALTER TYPE permission_action_enum ADD VALUE IF NOT EXISTS 'MANAGE_USERS'")
+    op.execute("ALTER TYPE permission_action_enum ADD VALUE IF NOT EXISTS 'MANAGE_ROLES'")
+    op.execute("ALTER TYPE permission_action_enum ADD VALUE IF NOT EXISTS 'MANAGE_SCHEDULES'")
+    op.execute("ALTER TYPE database_engine_enum ADD VALUE IF NOT EXISTS 'MONGODB'")
+    op.execute("ALTER TYPE entity_type_enum ADD VALUE IF NOT EXISTS 'USER'")
+    op.execute("ALTER TYPE entity_type_enum ADD VALUE IF NOT EXISTS 'ROLE'")
+    op.execute("ALTER TYPE entity_type_enum ADD VALUE IF NOT EXISTS 'CATEGORY'")
+    op.execute("BEGIN")
+
+    # 2. Add columns to catalog_tables
+    op.add_column("catalog_tables", sa.Column("ai_suggested_description", sa.Text(), nullable=True))
+    op.add_column("catalog_tables", sa.Column("description_source", sa.String(50), nullable=False, server_default="SOURCE_DB"))
+    op.add_column("catalog_tables", sa.Column("curated_by_id", UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True))
+    op.add_column("catalog_tables", sa.Column("curated_by_username", sa.String(100), nullable=True))
+    op.add_column("catalog_tables", sa.Column("curated_at", sa.DateTime(timezone=True), nullable=True))
+
+    # 3. Add columns to catalog_columns
+    op.add_column("catalog_columns", sa.Column("ai_suggested_description", sa.Text(), nullable=True))
+    op.add_column("catalog_columns", sa.Column("description_source", sa.String(50), nullable=False, server_default="SOURCE_DB"))
+    op.add_column("catalog_columns", sa.Column("curated_by_id", UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True))
+    op.add_column("catalog_columns", sa.Column("curated_by_username", sa.String(100), nullable=True))
+    op.add_column("catalog_columns", sa.Column("curated_at", sa.DateTime(timezone=True), nullable=True))
+
+    # 4. Check constraint on permission_rules
+    op.create_check_constraint(
+        "ck_perm_rules_principal",
+        "permission_rules",
+        "(role_id IS NOT NULL AND user_id IS NULL AND group_id IS NULL) OR "
+        "(role_id IS NULL AND user_id IS NOT NULL AND group_id IS NULL) OR "
+        "(role_id IS NULL AND user_id IS NULL AND group_id IS NOT NULL)"
+    )
+
+
+def downgrade() -> None:
+    op.drop_constraint("ck_perm_rules_principal", "permission_rules", type_="check")
+
+    op.drop_column("catalog_columns", "curated_at")
+    op.drop_column("catalog_columns", "curated_by_username")
+    op.drop_column("catalog_columns", "curated_by_id")
+    op.drop_column("catalog_columns", "description_source")
+    op.drop_column("catalog_columns", "ai_suggested_description")
+
+    op.drop_column("catalog_tables", "curated_at")
+    op.drop_column("catalog_tables", "curated_by_username")
+    op.drop_column("catalog_tables", "curated_by_id")
+    op.drop_column("catalog_tables", "description_source")
+    op.drop_column("catalog_tables", "ai_suggested_description")
+
+=== FILE: D:\datacatalog\backend\alembic\versions\006_perm_integrity_partitions.py ===
+"""Permission integrity constraints and audit logs monthly partitions 2026-2027
+
+Revision ID: 006_perm_integrity_partitions
+Revises: 005_admin_governance_upgrade
+Create Date: 2026-11-15
+"""
+from typing import Sequence, Union
+
+from alembic import op
+import sqlalchemy as sa
+
+revision: str = '006_perm_integrity_partitions'
+down_revision: Union[str, None] = '005_admin_governance_upgrade'
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+AUDIT_PARTITIONS = [
+    ("audit_logs_y2026m11", "2026-11-01 00:00:00+00", "2026-12-01 00:00:00+00"),
+    ("audit_logs_y2026m12", "2026-12-01 00:00:00+00", "2027-01-01 00:00:00+00"),
+    ("audit_logs_y2027m01", "2027-01-01 00:00:00+00", "2027-02-01 00:00:00+00"),
+    ("audit_logs_y2027m02", "2027-02-01 00:00:00+00", "2027-03-01 00:00:00+00"),
+    ("audit_logs_y2027m03", "2027-03-01 00:00:00+00", "2027-04-01 00:00:00+00"),
+    ("audit_logs_y2027m04", "2027-04-01 00:00:00+00", "2027-05-01 00:00:00+00"),
+    ("audit_logs_y2027m05", "2027-05-01 00:00:00+00", "2027-06-01 00:00:00+00"),
+    ("audit_logs_y2027m06", "2027-06-01 00:00:00+00", "2027-07-01 00:00:00+00"),
+    ("audit_logs_y2027m07", "2027-07-01 00:00:00+00", "2027-08-01 00:00:00+00"),
+    ("audit_logs_y2027m08", "2027-08-01 00:00:00+00", "2027-09-01 00:00:00+00"),
+    ("audit_logs_y2027m09", "2027-09-01 00:00:00+00", "2027-10-01 00:00:00+00"),
+    ("audit_logs_y2027m10", "2027-10-01 00:00:00+00", "2027-11-01 00:00:00+00"),
+    ("audit_logs_y2027m11", "2027-11-01 00:00:00+00", "2027-12-01 00:00:00+00"),
+    ("audit_logs_y2027m12", "2027-12-01 00:00:00+00", "2028-01-01 00:00:00+00"),
+]
+
+
+def upgrade() -> None:
+    # 1. CheckConstraint on permission_rules ensuring at least one principal is non-null
+    op.create_check_constraint(
+        "ck_perm_rules_has_principal",
+        "permission_rules",
+        "role_id IS NOT NULL OR user_id IS NOT NULL OR group_id IS NOT NULL"
+    )
+
+    # 2. Unique index preventing duplicate rules across (role_id, user_id, group_id, resource_type, resource_id, action)
+    op.execute("""
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_perm_rules_distinct ON permission_rules (
+        COALESCE(role_id, '00000000-0000-0000-0000-000000000000'),
+        COALESCE(user_id, '00000000-0000-0000-0000-000000000000'),
+        COALESCE(group_id, '00000000-0000-0000-0000-000000000000'),
+        resource_type,
+        COALESCE(resource_id, '00000000-0000-0000-0000-000000000000'),
+        action
+    );
+    """)
+
+    # 3. Pre-create monthly partitions for audit_logs covering the rest of 2026 and all of 2027
+    for table_name, start_date, end_date in AUDIT_PARTITIONS:
+        op.execute(f"""
+        CREATE TABLE IF NOT EXISTS {table_name} PARTITION OF audit_logs
+            FOR VALUES FROM ('{start_date}') TO ('{end_date}');
+        """)
+
+
+def downgrade() -> None:
+    # Drop partitions created in 2027m03 through 2027m12
+    for table_name, _, _ in AUDIT_PARTITIONS[4:]:
+        op.execute(f"DROP TABLE IF EXISTS {table_name} CASCADE;")
+
+    op.execute("DROP INDEX IF EXISTS uq_perm_rules_distinct;")
+    op.drop_constraint("ck_perm_rules_has_principal", "permission_rules", type_="check")
+
+=== FILE: D:\datacatalog\backend\alembic\versions\007_phase2_sync_and_stats.py ===
 """Phase 2 database schema: sync_jobs, table_statistics_history, circuit-breaker columns, and description drift.
 
 Revision ID: 004_phase2_sync_and_stats
@@ -2905,78 +3575,7 @@ def downgrade() -> None:
     op.drop_index("idx_sync_jobs_connection_started", table_name="sync_jobs")
     op.drop_table("sync_jobs")
 
-=== FILE: D:\datacatalog\backend\alembic\versions\005_admin_governance_upgrade.py ===
-"""Admin governance upgrade: permissions, mongodb, curation, and user access constraints
-
-Revision ID: 005_admin_governance_upgrade
-Revises: 004_add_category_status
-Create Date: 2026-11-15
-"""
-from typing import Sequence, Union
-
-from alembic import op
-import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import UUID
-
-revision: str = '005_admin_governance_upgrade'
-down_revision: Union[str, None] = '004_add_category_status'
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
-
-
-def upgrade() -> None:
-    # 1. Update ENUM types outside transaction block
-    op.execute("COMMIT")
-    op.execute("ALTER TYPE permission_action_enum ADD VALUE IF NOT EXISTS 'MANAGE_CATEGORIES'")
-    op.execute("ALTER TYPE permission_action_enum ADD VALUE IF NOT EXISTS 'MANAGE_USERS'")
-    op.execute("ALTER TYPE permission_action_enum ADD VALUE IF NOT EXISTS 'MANAGE_ROLES'")
-    op.execute("ALTER TYPE permission_action_enum ADD VALUE IF NOT EXISTS 'MANAGE_SCHEDULES'")
-    op.execute("ALTER TYPE database_engine_enum ADD VALUE IF NOT EXISTS 'MONGODB'")
-    op.execute("ALTER TYPE entity_type_enum ADD VALUE IF NOT EXISTS 'USER'")
-    op.execute("ALTER TYPE entity_type_enum ADD VALUE IF NOT EXISTS 'ROLE'")
-    op.execute("ALTER TYPE entity_type_enum ADD VALUE IF NOT EXISTS 'CATEGORY'")
-    op.execute("BEGIN")
-
-    # 2. Add columns to catalog_tables
-    op.add_column("catalog_tables", sa.Column("ai_suggested_description", sa.Text(), nullable=True))
-    op.add_column("catalog_tables", sa.Column("description_source", sa.String(50), nullable=False, server_default="SOURCE_DB"))
-    op.add_column("catalog_tables", sa.Column("curated_by_id", UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True))
-    op.add_column("catalog_tables", sa.Column("curated_by_username", sa.String(100), nullable=True))
-    op.add_column("catalog_tables", sa.Column("curated_at", sa.DateTime(timezone=True), nullable=True))
-
-    # 3. Add columns to catalog_columns
-    op.add_column("catalog_columns", sa.Column("ai_suggested_description", sa.Text(), nullable=True))
-    op.add_column("catalog_columns", sa.Column("description_source", sa.String(50), nullable=False, server_default="SOURCE_DB"))
-    op.add_column("catalog_columns", sa.Column("curated_by_id", UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True))
-    op.add_column("catalog_columns", sa.Column("curated_by_username", sa.String(100), nullable=True))
-    op.add_column("catalog_columns", sa.Column("curated_at", sa.DateTime(timezone=True), nullable=True))
-
-    # 4. Check constraint on permission_rules
-    op.create_check_constraint(
-        "ck_perm_rules_principal",
-        "permission_rules",
-        "(role_id IS NOT NULL AND user_id IS NULL AND group_id IS NULL) OR "
-        "(role_id IS NULL AND user_id IS NOT NULL AND group_id IS NULL) OR "
-        "(role_id IS NULL AND user_id IS NULL AND group_id IS NOT NULL)"
-    )
-
-
-def downgrade() -> None:
-    op.drop_constraint("ck_perm_rules_principal", "permission_rules", type_="check")
-
-    op.drop_column("catalog_columns", "curated_at")
-    op.drop_column("catalog_columns", "curated_by_username")
-    op.drop_column("catalog_columns", "curated_by_id")
-    op.drop_column("catalog_columns", "description_source")
-    op.drop_column("catalog_columns", "ai_suggested_description")
-
-    op.drop_column("catalog_tables", "curated_at")
-    op.drop_column("catalog_tables", "curated_by_username")
-    op.drop_column("catalog_tables", "curated_by_id")
-    op.drop_column("catalog_tables", "description_source")
-    op.drop_column("catalog_tables", "ai_suggested_description")
-
-=== FILE: D:\datacatalog\backend\alembic\versions\005_db_objects_indexes_routines.py ===
+=== FILE: D:\datacatalog\backend\alembic\versions\008_db_objects_indexes_routines.py ===
 """Database objects indexes and routines catalog tables
 
 Revision ID: 005_db_objects_indexes_routines
@@ -3035,7 +3634,7 @@ def downgrade() -> None:
     op.drop_table('catalog_routines')
     op.drop_table('catalog_indexes')
 
-=== FILE: D:\datacatalog\backend\alembic\versions\006_add_manage_db_users_permission.py ===
+=== FILE: D:\datacatalog\backend\alembic\versions\009_add_manage_db_users_permission.py ===
 """Add MANAGE_DB_USERS to permission_action_enum
 
 Revision ID: 006_add_manage_db_users_permission
@@ -3063,78 +3662,7 @@ def downgrade() -> None:
     # PostgreSQL ENUM values cannot be dropped with ALTER TYPE DROP VALUE
     pass
 
-=== FILE: D:\datacatalog\backend\alembic\versions\006_perm_integrity_partitions.py ===
-"""Permission integrity constraints and audit logs monthly partitions 2026-2027
-
-Revision ID: 006_perm_integrity_partitions
-Revises: 005_admin_governance_upgrade
-Create Date: 2026-11-15
-"""
-from typing import Sequence, Union
-
-from alembic import op
-import sqlalchemy as sa
-
-revision: str = '006_perm_integrity_partitions'
-down_revision: Union[str, None] = '005_admin_governance_upgrade'
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
-
-AUDIT_PARTITIONS = [
-    ("audit_logs_y2026m11", "2026-11-01 00:00:00+00", "2026-12-01 00:00:00+00"),
-    ("audit_logs_y2026m12", "2026-12-01 00:00:00+00", "2027-01-01 00:00:00+00"),
-    ("audit_logs_y2027m01", "2027-01-01 00:00:00+00", "2027-02-01 00:00:00+00"),
-    ("audit_logs_y2027m02", "2027-02-01 00:00:00+00", "2027-03-01 00:00:00+00"),
-    ("audit_logs_y2027m03", "2027-03-01 00:00:00+00", "2027-04-01 00:00:00+00"),
-    ("audit_logs_y2027m04", "2027-04-01 00:00:00+00", "2027-05-01 00:00:00+00"),
-    ("audit_logs_y2027m05", "2027-05-01 00:00:00+00", "2027-06-01 00:00:00+00"),
-    ("audit_logs_y2027m06", "2027-06-01 00:00:00+00", "2027-07-01 00:00:00+00"),
-    ("audit_logs_y2027m07", "2027-07-01 00:00:00+00", "2027-08-01 00:00:00+00"),
-    ("audit_logs_y2027m08", "2027-08-01 00:00:00+00", "2027-09-01 00:00:00+00"),
-    ("audit_logs_y2027m09", "2027-09-01 00:00:00+00", "2027-10-01 00:00:00+00"),
-    ("audit_logs_y2027m10", "2027-10-01 00:00:00+00", "2027-11-01 00:00:00+00"),
-    ("audit_logs_y2027m11", "2027-11-01 00:00:00+00", "2027-12-01 00:00:00+00"),
-    ("audit_logs_y2027m12", "2027-12-01 00:00:00+00", "2028-01-01 00:00:00+00"),
-]
-
-
-def upgrade() -> None:
-    # 1. CheckConstraint on permission_rules ensuring at least one principal is non-null
-    op.create_check_constraint(
-        "ck_perm_rules_has_principal",
-        "permission_rules",
-        "role_id IS NOT NULL OR user_id IS NOT NULL OR group_id IS NOT NULL"
-    )
-
-    # 2. Unique index preventing duplicate rules across (role_id, user_id, group_id, resource_type, resource_id, action)
-    op.execute("""
-    CREATE UNIQUE INDEX IF NOT EXISTS uq_perm_rules_distinct ON permission_rules (
-        COALESCE(role_id, '00000000-0000-0000-0000-000000000000'),
-        COALESCE(user_id, '00000000-0000-0000-0000-000000000000'),
-        COALESCE(group_id, '00000000-0000-0000-0000-000000000000'),
-        resource_type,
-        COALESCE(resource_id, '00000000-0000-0000-0000-000000000000'),
-        action
-    );
-    """)
-
-    # 3. Pre-create monthly partitions for audit_logs covering the rest of 2026 and all of 2027
-    for table_name, start_date, end_date in AUDIT_PARTITIONS:
-        op.execute(f"""
-        CREATE TABLE IF NOT EXISTS {table_name} PARTITION OF audit_logs
-            FOR VALUES FROM ('{start_date}') TO ('{end_date}');
-        """)
-
-
-def downgrade() -> None:
-    # Drop partitions created in 2027m03 through 2027m12
-    for table_name, _, _ in AUDIT_PARTITIONS[4:]:
-        op.execute(f"DROP TABLE IF EXISTS {table_name} CASCADE;")
-
-    op.execute("DROP INDEX IF EXISTS uq_perm_rules_distinct;")
-    op.drop_constraint("ck_perm_rules_has_principal", "permission_rules", type_="check")
-
-=== FILE: D:\datacatalog\backend\alembic\versions\007_add_collation_fields.py ===
+=== FILE: D:\datacatalog\backend\alembic\versions\010_add_collation_fields.py ===
 """Add collation fields to DatabaseConnection and CatalogColumn
 
 Revision ID: 007_add_collation_fields
@@ -3166,7 +3694,7 @@ def downgrade() -> None:
     op.execute('ALTER TABLE catalog_columns DROP COLUMN IF EXISTS "collation"')
     op.execute('ALTER TABLE database_connections DROP COLUMN IF EXISTS "collation"')
 
-=== FILE: D:\datacatalog\backend\alembic\versions\008_sync_job_priority_and_cancel.py ===
+=== FILE: D:\datacatalog\backend\alembic\versions\011_sync_job_priority_and_cancel.py ===
 """Add priority and CANCELLED status to sync_jobs
 
 Revision ID: 008_sync_job_priority_and_cancel
@@ -3193,7 +3721,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute('ALTER TABLE sync_jobs DROP COLUMN IF EXISTS "priority"')
 
-=== FILE: D:\datacatalog\backend\alembic\versions\009_add_fk_target_columns.py ===
+=== FILE: D:\datacatalog\backend\alembic\versions\012_add_fk_target_columns.py ===
 """Add referenced_table and referenced_column to catalog_columns
 
 Revision ID: 009_add_fk_target_columns
@@ -3217,6 +3745,754 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute('ALTER TABLE catalog_columns DROP COLUMN IF EXISTS referenced_column')
     op.execute('ALTER TABLE catalog_columns DROP COLUMN IF EXISTS referenced_table')
+
+=== FILE: D:\datacatalog\backend\alembic\versions\013_add_ai_suggested_descriptions.py ===
+"""Add ai_suggested_descriptions JSONB column to catalog_columns
+
+Revision ID: 010_add_ai_suggestions
+Revises: 009_add_fk_target_columns
+Create Date: 2026-12-08
+"""
+from typing import Sequence, Union
+from alembic import op
+
+revision: str = '010_add_ai_suggestions'
+down_revision: Union[str, None] = '009_add_fk_target_columns'
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    op.execute('ALTER TABLE catalog_columns ADD COLUMN IF NOT EXISTS ai_suggested_descriptions JSONB')
+
+
+def downgrade() -> None:
+    op.execute('ALTER TABLE catalog_columns DROP COLUMN IF EXISTS ai_suggested_descriptions')
+
+=== FILE: D:\datacatalog\backend\alembic\versions\014_embeddings_audit_default_and_jobs.py ===
+"""embeddings audit default and jobs
+
+Revision ID: 014_embeddings_audit_default_and_jobs
+Revises: 010_add_ai_suggestions
+Create Date: 2026-12-13 12:00:00.000000
+
+"""
+from typing import Sequence, Union
+
+from alembic import op
+import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
+
+# revision identifiers, used by Alembic.
+revision: str = "014_emb_audit_def_jobs"
+down_revision: Union[str, Sequence[str], None] = "010_add_ai_suggestions"
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    conn = op.get_bind()
+
+    # 1. Extension & catalog_table_embeddings (FR-010)
+    has_vector = (
+        conn.execute(
+            sa.text("SELECT 1 FROM pg_available_extensions WHERE name = 'vector';")
+        ).scalar_one_or_none()
+        is not None
+    )
+
+    if has_vector:
+        op.execute("CREATE EXTENSION IF NOT EXISTS vector;")
+        op.execute(
+            """
+            CREATE TABLE IF NOT EXISTS catalog_table_embeddings (
+                table_id UUID PRIMARY KEY REFERENCES catalog_tables(id) ON DELETE CASCADE,
+                content_hash VARCHAR(64) NOT NULL,
+                document_text TEXT NOT NULL,
+                embedding_jsonb JSONB NOT NULL DEFAULT '[]'::jsonb,
+                embedding_vec vector(1024) NULL,
+                model_name VARCHAR(100) NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+            );
+            """
+        )
+        # Ensure embedding_vec is typed vector(1024) even if previously created as untyped vector
+        col_type = conn.execute(
+            sa.text(
+                "SELECT format_type(atttypid, atttypmod) FROM pg_attribute "
+                "WHERE attrelid = 'catalog_table_embeddings'::regclass AND attname = 'embedding_vec';"
+            )
+        ).scalar_one_or_none()
+        if col_type is None:
+            op.execute("ALTER TABLE catalog_table_embeddings ADD COLUMN embedding_vec vector(1024) NULL;")
+        elif col_type != "vector(1024)":
+            op.execute(
+                "ALTER TABLE catalog_table_embeddings ALTER COLUMN embedding_vec TYPE vector(1024) "
+                "USING embedding_vec::vector(1024);"
+            )
+
+        op.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_catalog_table_embeddings_vec_hnsw
+            ON catalog_table_embeddings USING hnsw (embedding_vec vector_cosine_ops)
+            WITH (m = 16, ef_construction = 64);
+            """
+        )
+    else:
+        op.execute(
+            """
+            CREATE TABLE IF NOT EXISTS catalog_table_embeddings (
+                table_id UUID PRIMARY KEY REFERENCES catalog_tables(id) ON DELETE CASCADE,
+                content_hash VARCHAR(64) NOT NULL,
+                document_text TEXT NOT NULL,
+                embedding_jsonb JSONB NOT NULL DEFAULT '[]'::jsonb,
+                embedding_vec TEXT NULL,
+                model_name VARCHAR(100) NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+            );
+            """
+        )
+        op.execute("ALTER TABLE catalog_table_embeddings ADD COLUMN IF NOT EXISTS embedding_vec TEXT NULL;")
+
+    # 2. audit_logs DEFAULT partition & 2028 monthly partitions (FR-008)
+    op.execute("CREATE TABLE IF NOT EXISTS audit_logs_default PARTITION OF audit_logs DEFAULT;")
+    for month in range(1, 13):
+        start_month = f"2028-{month:02d}-01"
+        if month < 12:
+            end_month = f"2028-{month + 1:02d}-01"
+        else:
+            end_month = "2029-01-01"
+        part_name = f"audit_logs_y2028m{month:02d}"
+        op.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS {part_name}
+            PARTITION OF audit_logs
+            FOR VALUES FROM ('{start_month}') TO ('{end_month}');
+            """
+        )
+
+    # 3. async_jobs table (FR-012, FR-013)
+    op.execute(
+        """
+        DO $$
+        BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'async_job_type_enum') THEN
+                CREATE TYPE async_job_type_enum AS ENUM ('CATALOG_EXPORT', 'AI_DESCRIPTION_GEN');
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'async_job_status_enum') THEN
+                CREATE TYPE async_job_status_enum AS ENUM ('PENDING', 'RUNNING', 'COMPLETED', 'FAILED', 'EXPIRED');
+            END IF;
+        END$$;
+        """
+    )
+
+    op.create_table(
+        "async_jobs",
+        sa.Column(
+            "id",
+            postgresql.UUID(as_uuid=True),
+            primary_key=True,
+            server_default=sa.text("uuid_generate_v4()"),
+        ),
+        sa.Column(
+            "job_type",
+            postgresql.ENUM("CATALOG_EXPORT", "AI_DESCRIPTION_GEN", name="async_job_type_enum", create_type=False),
+            nullable=False,
+        ),
+        sa.Column(
+            "status",
+            postgresql.ENUM(
+                "PENDING",
+                "RUNNING",
+                "COMPLETED",
+                "FAILED",
+                "EXPIRED",
+                name="async_job_status_enum",
+                create_type=False,
+            ),
+            nullable=False,
+            server_default=sa.text("'PENDING'"),
+        ),
+        sa.Column(
+            "created_by_user_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("users.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column("target_id", postgresql.UUID(as_uuid=True), nullable=True),
+        sa.Column(
+            "params_json",
+            postgresql.JSONB,
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
+        sa.Column("progress_current", sa.Integer(), nullable=False, server_default=sa.text("0")),
+        sa.Column("progress_total", sa.Integer(), nullable=False, server_default=sa.text("0")),
+        sa.Column("result_path", sa.String(length=512), nullable=True),
+        sa.Column("result_meta_json", postgresql.JSONB, nullable=True),
+        sa.Column("error_message", sa.Text(), nullable=True),
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            nullable=False,
+            server_default=sa.text("clock_timestamp()"),
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            nullable=False,
+            server_default=sa.text("clock_timestamp()"),
+        ),
+    )
+
+    op.execute(
+        "CREATE INDEX idx_async_jobs_user_created ON async_jobs (created_by_user_id, created_at DESC);"
+    )
+    op.execute(
+        "CREATE INDEX idx_async_jobs_status_expires ON async_jobs (status, expires_at) WHERE status = 'COMPLETED';"
+    )
+
+
+def downgrade() -> None:
+    op.drop_index("idx_async_jobs_status_expires", table_name="async_jobs")
+    op.drop_index("idx_async_jobs_user_created", table_name="async_jobs")
+    op.drop_table("async_jobs")
+    op.execute("DROP TYPE IF EXISTS async_job_status_enum;")
+    op.execute("DROP TYPE IF EXISTS async_job_type_enum;")
+
+    for month in range(12, 0, -1):
+        op.execute(f"DROP TABLE IF EXISTS audit_logs_y2028m{month:02d};")
+    op.execute("DROP TABLE IF EXISTS audit_logs_default;")
+
+    op.execute("DROP INDEX IF EXISTS idx_catalog_table_embeddings_vec_hnsw;")
+    op.execute("DROP TABLE IF EXISTS catalog_table_embeddings;")
+
+=== FILE: D:\datacatalog\backend\alembic\versions\015_category_closure_table.py ===
+"""category closure table
+
+Revision ID: 015_category_closure_table
+Revises: 014_emb_audit_def_jobs
+Create Date: 2026-12-13 12:30:00.000000
+
+"""
+from typing import Sequence, Union
+
+from alembic import op
+import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
+
+# revision identifiers, used by Alembic.
+revision: str = "015_category_closure_table"
+down_revision: Union[str, Sequence[str], None] = "014_emb_audit_def_jobs"
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    op.create_table(
+        "category_closure",
+        sa.Column(
+            "ancestor_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("categories.id", ondelete="CASCADE"),
+            primary_key=True,
+            nullable=False,
+        ),
+        sa.Column(
+            "descendant_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("categories.id", ondelete="CASCADE"),
+            primary_key=True,
+            nullable=False,
+        ),
+        sa.Column("depth", sa.Integer(), nullable=False),
+        sa.CheckConstraint("depth >= 0", name="ck_category_closure_depth_non_negative"),
+    )
+
+    op.create_index(
+        "idx_category_closure_descendant_ancestor",
+        "category_closure",
+        ["descendant_id", "ancestor_id"],
+    )
+    op.create_index(
+        "idx_category_closure_ancestor_depth",
+        "category_closure",
+        ["ancestor_id", "depth", "descendant_id"],
+    )
+
+    op.execute(
+        """
+        WITH RECURSIVE tree AS (
+            SELECT id AS ancestor_id, id AS descendant_id, 0 AS depth
+            FROM categories
+            UNION ALL
+            SELECT t.ancestor_id, c.id AS descendant_id, t.depth + 1
+            FROM categories c
+            JOIN tree t ON c.parent_id = t.descendant_id
+        )
+        INSERT INTO category_closure (ancestor_id, descendant_id, depth)
+        SELECT ancestor_id, descendant_id, depth FROM tree
+        ON CONFLICT (ancestor_id, descendant_id) DO NOTHING;
+        """
+    )
+
+
+def downgrade() -> None:
+    op.drop_index("idx_category_closure_ancestor_depth", table_name="category_closure")
+    op.drop_index("idx_category_closure_descendant_ancestor", table_name="category_closure")
+    op.drop_table("category_closure")
+
+=== FILE: D:\datacatalog\backend\alembic\versions\016_effective_desc_and_bilingual_search.py ===
+"""effective desc and bilingual search
+
+Revision ID: 016_desc_and_bilingual_search
+Revises: 015_category_closure_table
+Create Date: 2026-12-13 13:00:00.000000
+
+"""
+from typing import Sequence, Union
+
+from alembic import op
+
+# revision identifiers, used by Alembic.
+revision: str = "016_desc_and_bilingual_search"
+down_revision: Union[str, Sequence[str], None] = "015_category_closure_table"
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    # 1. IMMUTABLE Persian text normalization function
+    op.execute(
+        """
+        CREATE OR REPLACE FUNCTION normalize_persian_text(input_text TEXT)
+        RETURNS TEXT
+        LANGUAGE sql
+        IMMUTABLE
+        PARALLEL SAFE
+        AS $$
+            SELECT regexp_replace(
+                regexp_replace(
+                    translate(
+                        coalesce(input_text, ''),
+                        chr(1610) || chr(1609) || chr(1603) || chr(8204),
+                        chr(1740) || chr(1740) || chr(1705) || ' '
+                    ),
+                    E'[\\u064B-\\u065F\\u0670]', '', 'g'
+                ),
+                '\\s+', ' ', 'g'
+            );
+        $$;
+        """
+    )
+
+    # 2. Rebuild effective_description (APPROVED_FIRST) on catalog_tables & catalog_columns
+    op.execute("DROP MATERIALIZED VIEW IF EXISTS mv_metadata_completeness CASCADE;")
+    op.execute(
+        """
+        ALTER TABLE catalog_tables
+            DROP COLUMN effective_description,
+            ADD COLUMN effective_description TEXT GENERATED ALWAYS AS (
+                COALESCE(NULLIF(approved_description, ''), NULLIF(source_description, ''), NULLIF(ai_suggested_description, ''))
+            ) STORED;
+        """
+    )
+    op.execute(
+        """
+        ALTER TABLE catalog_columns
+            DROP COLUMN effective_description,
+            ADD COLUMN effective_description TEXT GENERATED ALWAYS AS (
+                COALESCE(NULLIF(approved_description, ''), NULLIF(source_description, ''), NULLIF(ai_suggested_description, ''))
+            ) STORED;
+        """
+    )
+
+    # 3. Rebuild bilingual search_vector & pg_trgm GIN indexes
+    op.execute("DROP INDEX IF EXISTS idx_tables_search_vector_gin;")
+    op.execute("DROP INDEX IF EXISTS idx_columns_search_vector_gin;")
+
+    op.execute(
+        """
+        ALTER TABLE catalog_tables
+            DROP COLUMN search_vector,
+            ADD COLUMN search_vector TSVECTOR GENERATED ALWAYS AS (
+                setweight(to_tsvector('simple', normalize_persian_text(coalesce(name, ''))), 'A') ||
+                setweight(to_tsvector('english', coalesce(name, '')), 'A') ||
+                setweight(to_tsvector('simple', normalize_persian_text(
+                    coalesce(approved_description, '') || ' ' || coalesce(source_description, '') || ' ' || coalesce(ai_suggested_description, '') || ' ' || coalesce(owner, '')
+                )), 'B') ||
+                setweight(to_tsvector('english',
+                    coalesce(approved_description, '') || ' ' || coalesce(source_description, '') || ' ' || coalesce(ai_suggested_description, '') || ' ' || coalesce(owner, '')
+                ), 'B')
+            ) STORED;
+        """
+    )
+
+    op.execute(
+        """
+        ALTER TABLE catalog_columns
+            DROP COLUMN search_vector,
+            ADD COLUMN search_vector TSVECTOR GENERATED ALWAYS AS (
+                setweight(to_tsvector('simple', normalize_persian_text(coalesce(name, ''))), 'A') ||
+                setweight(to_tsvector('english', coalesce(name, '')), 'A') ||
+                setweight(to_tsvector('simple', normalize_persian_text(
+                    coalesce(data_type, '') || ' ' || coalesce(approved_description, '') || ' ' || coalesce(source_description, '') || ' ' || coalesce(ai_suggested_description, '')
+                )), 'B') ||
+                setweight(to_tsvector('english',
+                    coalesce(data_type, '') || ' ' || coalesce(approved_description, '') || ' ' || coalesce(source_description, '') || ' ' || coalesce(ai_suggested_description, '')
+                ), 'B')
+            ) STORED;
+        """
+    )
+
+    op.execute("CREATE INDEX idx_tables_search_vector_gin ON catalog_tables USING GIN (search_vector);")
+    op.execute("CREATE INDEX idx_columns_search_vector_gin ON catalog_columns USING GIN (search_vector);")
+    op.execute(
+        """
+        CREATE INDEX idx_tables_text_trgm_gin ON catalog_tables USING GIN (
+            (normalize_persian_text(coalesce(name, '') || ' ' || coalesce(approved_description, '') || ' ' || coalesce(source_description, ''))) gin_trgm_ops
+        );
+        """
+    )
+    op.execute(
+        """
+        CREATE INDEX idx_columns_text_trgm_gin ON catalog_columns USING GIN (
+            (normalize_persian_text(coalesce(name, '') || ' ' || coalesce(approved_description, '') || ' ' || coalesce(source_description, ''))) gin_trgm_ops
+        );
+        """
+    )
+
+    op.execute(
+        """
+        CREATE MATERIALIZED VIEW mv_metadata_completeness AS
+        SELECT
+            d.id AS connection_id,
+            d.name AS database_name,
+            COUNT(DISTINCT s.id) AS schema_count,
+            COUNT(DISTINCT t.id) AS table_count,
+            COUNT(DISTINCT c.id) AS column_count,
+            COUNT(DISTINCT t.id) FILTER (WHERE t.effective_description IS NOT NULL AND t.effective_description <> '') AS tables_with_desc,
+            COUNT(DISTINCT t.id) FILTER (WHERE t.owner IS NOT NULL AND t.owner <> '') AS tables_with_owner,
+            ROUND(
+                (COUNT(DISTINCT t.id) FILTER (WHERE t.effective_description IS NOT NULL AND t.effective_description <> '')::numeric /
+                 NULLIF(COUNT(DISTINCT t.id), 0)) * 100, 2
+            ) AS table_desc_completeness_pct
+        FROM database_connections d
+        LEFT JOIN schemas s ON s.connection_id = d.id AND s.status != 'DELETED'
+        LEFT JOIN catalog_tables t ON t.schema_id = s.id AND t.status != 'DELETED'
+        LEFT JOIN catalog_columns c ON c.table_id = t.id AND c.status != 'DELETED'
+        GROUP BY d.id, d.name;
+
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_mv_metadata_completeness ON mv_metadata_completeness (connection_id);
+        """
+    )
+
+
+def downgrade() -> None:
+    op.execute("DROP INDEX IF EXISTS idx_columns_text_trgm_gin;")
+    op.execute("DROP INDEX IF EXISTS idx_tables_text_trgm_gin;")
+    op.execute("DROP INDEX IF EXISTS idx_columns_search_vector_gin;")
+    op.execute("DROP INDEX IF EXISTS idx_tables_search_vector_gin;")
+
+    op.execute(
+        """
+        ALTER TABLE catalog_tables
+            DROP COLUMN search_vector,
+            ADD COLUMN search_vector TSVECTOR GENERATED ALWAYS AS (
+                to_tsvector('english', coalesce(name, '') || ' ' || coalesce(source_description, '') || ' ' || coalesce(approved_description, '') || ' ' || coalesce(owner, ''))
+            ) STORED;
+        """
+    )
+    op.execute(
+        """
+        ALTER TABLE catalog_columns
+            DROP COLUMN search_vector,
+            ADD COLUMN search_vector TSVECTOR GENERATED ALWAYS AS (
+                to_tsvector('english', coalesce(name, '') || ' ' || coalesce(data_type, '') || ' ' || coalesce(source_description, '') || ' ' || coalesce(approved_description, ''))
+            ) STORED;
+        """
+    )
+    op.execute("CREATE INDEX idx_tables_search_vector_gin ON catalog_tables USING GIN (search_vector);")
+    op.execute("CREATE INDEX idx_columns_search_vector_gin ON catalog_columns USING GIN (search_vector);")
+
+    op.execute(
+        """
+        ALTER TABLE catalog_tables
+            DROP COLUMN effective_description,
+            ADD COLUMN effective_description TEXT GENERATED ALWAYS AS (
+                COALESCE(NULLIF(source_description, ''), approved_description)
+            ) STORED;
+        """
+    )
+    op.execute(
+        """
+        ALTER TABLE catalog_columns
+            DROP COLUMN effective_description,
+            ADD COLUMN effective_description TEXT GENERATED ALWAYS AS (
+                COALESCE(NULLIF(source_description, ''), approved_description)
+            ) STORED;
+        """
+    )
+    op.execute("DROP FUNCTION IF EXISTS normalize_persian_text(TEXT);")
+
+=== FILE: D:\datacatalog\backend\alembic\versions\017_db_user_governance.py ===
+"""db user governance metadata and annotations
+
+Revision ID: 017_db_user_governance
+Revises: 016_desc_and_bilingual_search
+Create Date: 2026-12-13 22:00:00.000000
+
+"""
+from typing import Sequence, Union
+
+import sqlalchemy as sa
+from alembic import op
+from sqlalchemy.dialects import postgresql
+
+# revision identifiers, used by Alembic.
+revision: str = "017_db_user_governance"
+down_revision: Union[str, Sequence[str], None] = "016_desc_and_bilingual_search"
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    op.add_column(
+        "database_connections",
+        sa.Column("assigned_expert_id", postgresql.UUID(as_uuid=True), nullable=True),
+    )
+    op.add_column(
+        "database_connections",
+        sa.Column("assigned_expert_name", sa.String(length=255), nullable=True),
+    )
+    op.add_column(
+        "database_connections",
+        sa.Column("assigned_at", sa.DateTime(timezone=True), nullable=True),
+    )
+    op.create_foreign_key(
+        "fk_database_connections_assigned_expert_id",
+        "database_connections",
+        "users",
+        ["assigned_expert_id"],
+        ["id"],
+        ondelete="SET NULL",
+    )
+    op.create_index(
+        "ix_database_connections_assigned_expert_id",
+        "database_connections",
+        ["assigned_expert_id"],
+        unique=False,
+    )
+
+    op.create_table(
+        "db_user_annotations",
+        sa.Column(
+            "id",
+            postgresql.UUID(as_uuid=True),
+            primary_key=True,
+            server_default=sa.text("gen_random_uuid()"),
+            nullable=False,
+        ),
+        sa.Column("connection_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("db_username", sa.String(length=255), nullable=False),
+        sa.Column("description", sa.Text(), nullable=True),
+        sa.Column("updated_by_id", postgresql.UUID(as_uuid=True), nullable=True),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("clock_timestamp()"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(
+            ["connection_id"],
+            ["database_connections.id"],
+            name="fk_db_user_annotations_connection_id",
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["updated_by_id"],
+            ["users.id"],
+            name="fk_db_user_annotations_updated_by_id",
+            ondelete="SET NULL",
+        ),
+        sa.UniqueConstraint(
+            "connection_id",
+            "db_username",
+            name="uq_db_user_annotations_conn_user",
+        ),
+    )
+    op.create_index(
+        "ix_db_user_annotations_connection_id",
+        "db_user_annotations",
+        ["connection_id"],
+        unique=False,
+    )
+
+
+def downgrade() -> None:
+    op.drop_index("ix_db_user_annotations_connection_id", table_name="db_user_annotations")
+    op.drop_table("db_user_annotations")
+    op.drop_index(
+        "ix_database_connections_assigned_expert_id",
+        table_name="database_connections",
+    )
+    op.drop_constraint(
+        "fk_database_connections_assigned_expert_id",
+        "database_connections",
+        type_="foreignkey",
+    )
+    op.drop_column("database_connections", "assigned_at")
+    op.drop_column("database_connections", "assigned_expert_name")
+    op.drop_column("database_connections", "assigned_expert_id")
+
+=== FILE: D:\datacatalog\backend\alembic\versions\018_rag_knowledge_base.py ===
+"""rag knowledge base tables and indexes
+
+Revision ID: 018_rag_knowledge_base
+Revises: 017_db_user_governance
+Create Date: 2026-12-13 23:10:00.000000
+
+"""
+from typing import Sequence, Union
+
+import sqlalchemy as sa
+from alembic import op
+
+# revision identifiers, used by Alembic.
+revision: str = "018_rag_knowledge_base"
+down_revision: Union[str, Sequence[str], None] = "017_db_user_governance"
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    conn = op.get_bind()
+
+    # 1. Extend entity_type_enum for immutable audit logging of knowledge documents
+    with op.get_context().autocommit_block():
+        op.execute("ALTER TYPE entity_type_enum ADD VALUE IF NOT EXISTS 'KNOWLEDGE_DOCUMENT';")
+
+    # 2. Create knowledge_documents table
+    op.execute(
+        """
+        CREATE TABLE IF NOT EXISTS knowledge_documents (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            title VARCHAR(255) NOT NULL,
+            filename VARCHAR(255) NOT NULL,
+            mime_type VARCHAR(100) NOT NULL,
+            file_size_bytes BIGINT NOT NULL,
+            sha256_hash VARCHAR(64) NOT NULL,
+            storage_path VARCHAR(512) NOT NULL,
+            scope_type VARCHAR(20) NOT NULL,
+            scope_id UUID NULL,
+            status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+            chunk_count INTEGER NOT NULL DEFAULT 0,
+            error_message TEXT NULL,
+            uploaded_by_id UUID NULL REFERENCES users(id) ON DELETE SET NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+            CONSTRAINT ck_knowledge_documents_scope_type CHECK (
+                scope_type IN ('GLOBAL', 'DATABASE', 'SCHEMA', 'CATEGORY')
+            ),
+            CONSTRAINT ck_knowledge_documents_status CHECK (
+                status IN ('PENDING', 'INDEXING', 'READY', 'FAILED')
+            ),
+            CONSTRAINT ck_knowledge_documents_global_scope_id CHECK (
+                (scope_type = 'GLOBAL' AND scope_id IS NULL) OR
+                (scope_type <> 'GLOBAL' AND scope_id IS NOT NULL)
+            )
+        );
+        """
+    )
+
+    op.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_knowledge_documents_scope_hash
+        ON knowledge_documents (
+            scope_type,
+            COALESCE(scope_id, '00000000-0000-0000-0000-000000000000'::uuid),
+            sha256_hash
+        );
+        """
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_knowledge_documents_scope ON knowledge_documents (scope_type, scope_id);"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_knowledge_documents_status ON knowledge_documents (status);"
+    )
+
+    # 3. Create knowledge_document_chunks table (pgvector HNSW when available, TEXT fallback otherwise)
+    has_vector = (
+        conn.execute(
+            sa.text("SELECT 1 FROM pg_available_extensions WHERE name = 'vector';")
+        ).scalar_one_or_none()
+        is not None
+    )
+
+    if has_vector:
+        op.execute("CREATE EXTENSION IF NOT EXISTS vector;")
+        op.execute(
+            """
+            CREATE TABLE IF NOT EXISTS knowledge_document_chunks (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                document_id UUID NOT NULL REFERENCES knowledge_documents(id) ON DELETE CASCADE,
+                chunk_index INTEGER NOT NULL,
+                page_number INTEGER NULL,
+                content_text TEXT NOT NULL,
+                embedding_jsonb JSONB NOT NULL DEFAULT '[]'::jsonb,
+                embedding_vec vector(1024) NULL,
+                search_vector TSVECTOR GENERATED ALWAYS AS (
+                    to_tsvector('simple', normalize_persian_text(coalesce(content_text, ''))) ||
+                    to_tsvector('english', coalesce(content_text, ''))
+                ) STORED
+            );
+            """
+        )
+        op.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_vec_hnsw
+            ON knowledge_document_chunks USING hnsw (embedding_vec vector_cosine_ops)
+            WITH (m = 16, ef_construction = 64);
+            """
+        )
+    else:
+        op.execute(
+            """
+            CREATE TABLE IF NOT EXISTS knowledge_document_chunks (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                document_id UUID NOT NULL REFERENCES knowledge_documents(id) ON DELETE CASCADE,
+                chunk_index INTEGER NOT NULL,
+                page_number INTEGER NULL,
+                content_text TEXT NOT NULL,
+                embedding_jsonb JSONB NOT NULL DEFAULT '[]'::jsonb,
+                embedding_vec TEXT NULL,
+                search_vector TSVECTOR GENERATED ALWAYS AS (
+                    to_tsvector('simple', normalize_persian_text(coalesce(content_text, ''))) ||
+                    to_tsvector('english', coalesce(content_text, ''))
+                ) STORED
+            );
+            """
+        )
+
+    op.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_knowledge_chunks_doc_idx
+        ON knowledge_document_chunks (document_id, chunk_index);
+        """
+    )
+    op.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_search_vector_gin
+        ON knowledge_document_chunks USING gin (search_vector);
+        """
+    )
+
+
+def downgrade() -> None:
+    op.execute("DROP TABLE IF EXISTS knowledge_document_chunks CASCADE;")
+    op.execute("DROP TABLE IF EXISTS knowledge_documents CASCADE;")
 
 === FILE: D:\datacatalog\backend\scripts\seed_demo_data.py ===
 #!/usr/bin/env python3
@@ -3274,6 +4550,7 @@ from backend.src.models.identity import Group, GroupRole, Role, User, UserGroup,
 from backend.src.models.rbac import (
     Category,
     CategoryAssignment,
+    CategoryClosure,
     EntityType,
     PermissionAction,
     PermissionEffect,
@@ -3656,6 +4933,21 @@ async def seed_all_demo_data() -> None:
                 )
                 session.add(new_child)
                 cat_map[c_spec["name"]] = new_child
+        await session.flush()
+
+        # Populate category_closure idempotently for O(1) hierarchy RBAC lookups
+        closure_pairs = [(root_cat.id, root_cat.id, 0)]
+        for c_spec in child_cats:
+            child_obj = cat_map[c_spec["name"]]
+            closure_pairs.append((child_obj.id, child_obj.id, 0))
+            closure_pairs.append((root_cat.id, child_obj.id, 1))
+        for anc_id, desc_id, depth in closure_pairs:
+            cl_stmt = select(CategoryClosure).where(
+                CategoryClosure.ancestor_id == anc_id,
+                CategoryClosure.descendant_id == desc_id,
+            )
+            if not (await session.execute(cl_stmt)).scalar_one_or_none():
+                session.add(CategoryClosure(ancestor_id=anc_id, descendant_id=desc_id, depth=depth))
         await session.flush()
 
         # =====================================================================
@@ -4303,13 +5595,24 @@ with urllib.request.urlopen(req5) as resp5:
     acts = json.loads(resp5.read().decode())
     print(f'[OK] Activity endpoint returned {len(acts)} events')
 
-# Test 6: Physical Tree
+# Test 6: Physical Tree (paginated { items, next_cursor, has_more })
 req6 = urllib.request.Request('http://localhost:8000/api/v1/tables/tree/physical', headers=headers)
 with urllib.request.urlopen(req6) as resp6:
     tree = json.loads(resp6.read().decode())
-    print(f'[OK] Physical tree returned {len(tree)} database connections')
-    for c in tree:
-        print(f'   DB: {c["name"]} ({c["database_name"]}) with {len(c["schemas"])} schemas')
+    items = tree['items']
+    print(f'[OK] Physical tree returned {len(items)} connections (has_more={tree["has_more"]}, next_cursor={tree["next_cursor"]})')
+    for c in items:
+        db_name = c.get('metadata', {}).get('database_name', c['name'])
+        print(f'   DB: {c["name"]} ({db_name}) child_count={c["child_count"]}')
+    if items:
+        first_id = items[0]['id']
+        req6_child = urllib.request.Request(
+            f'http://localhost:8000/api/v1/tables/tree/physical?parent_id={first_id}&node_type=schema',
+            headers=headers,
+        )
+        with urllib.request.urlopen(req6_child) as resp6_child:
+            child_tree = json.loads(resp6_child.read().decode())
+            print(f'[OK] Physical tree lazy children returned {len(child_tree["items"])} schemas (has_more={child_tree["has_more"]})')
 
 print('\n*** ALL LIVE BACKEND ENDPOINTS VERIFIED 100% OPERATIONAL ***')
 

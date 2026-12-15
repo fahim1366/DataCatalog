@@ -8,9 +8,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.src.api.dependencies.rbac import UserContext, get_current_user
+from backend.src.api.dependencies.rbac import UserContext, build_table_rbac_filter, get_current_user
 from backend.src.core.database import get_db_session
 from backend.src.models.catalog import CatalogTable
+from backend.src.models.rbac import PermissionAction
 from backend.src.models.statistics import TableStatisticsHistory
 from backend.src.schemas.statistics import (
     TableStatisticPoint,
@@ -37,11 +38,14 @@ async def get_table_statistics(
     Returns time-series history of estimated row counts and size in bytes
     from table_statistics_history without structural version clutter.
     """
-    table = await db.get(CatalogTable, table_id)
+    rbac_filter = build_table_rbac_filter(user_ctx, PermissionAction.VIEW_METADATA)
+    table = (
+        await db.execute(rbac_filter(select(CatalogTable).where(CatalogTable.id == table_id)))
+    ).scalar_one_or_none()
     if table is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Table with ID '{table_id}' not found.",
+            detail=f"Table with ID '{table_id}' not found or access denied.",
         )
 
     stmt = (

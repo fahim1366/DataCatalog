@@ -19,6 +19,7 @@ import { AuthService } from "./core/auth/auth.service";
 import { RbacService } from "./core/auth/rbac.service";
 import { HasPermissionDirective } from "./core/directives/has-permission.directive";
 import { CatalogStore } from "./features/catalog/stores/catalog.store";
+import { environment } from "../environments/environment";
 
 @Component({
   selector: "app-root",
@@ -47,6 +48,7 @@ export class AppComponent {
 
   readonly isRoleDropdownOpen = signal<boolean>(false);
   readonly isSwitchingRole = signal<boolean>(false);
+  readonly showDemoRoleSwitcher = !environment.production;
 
   readonly globalSearchInputRef =
     viewChild<ElementRef<HTMLInputElement>>("globalSearchInput");
@@ -85,10 +87,12 @@ export class AppComponent {
   }
 
   toggleRoleDropdown(): void {
+    if (!this.showDemoRoleSwitcher) return;
     this.isRoleDropdownOpen.update((open) => !open);
   }
 
   switchRole(roleType: "admin" | "steward" | "analyst"): void {
+    if (!this.showDemoRoleSwitcher) return;
     const creds = {
       admin: { username: "admin", password: "Admin#2026" },
       steward: { username: "steward", password: "Steward#2026" },

@@ -49,12 +49,23 @@ with urllib.request.urlopen(req5) as resp5:
     acts = json.loads(resp5.read().decode())
     print(f'[OK] Activity endpoint returned {len(acts)} events')
 
-# Test 6: Physical Tree
+# Test 6: Physical Tree (paginated { items, next_cursor, has_more })
 req6 = urllib.request.Request('http://localhost:8000/api/v1/tables/tree/physical', headers=headers)
 with urllib.request.urlopen(req6) as resp6:
     tree = json.loads(resp6.read().decode())
-    print(f'[OK] Physical tree returned {len(tree)} database connections')
-    for c in tree:
-        print(f'   DB: {c["name"]} ({c["database_name"]}) with {len(c["schemas"])} schemas')
+    items = tree['items']
+    print(f'[OK] Physical tree returned {len(items)} connections (has_more={tree["has_more"]}, next_cursor={tree["next_cursor"]})')
+    for c in items:
+        db_name = c.get('metadata', {}).get('database_name', c['name'])
+        print(f'   DB: {c["name"]} ({db_name}) child_count={c["child_count"]}')
+    if items:
+        first_id = items[0]['id']
+        req6_child = urllib.request.Request(
+            f'http://localhost:8000/api/v1/tables/tree/physical?parent_id={first_id}&node_type=schema',
+            headers=headers,
+        )
+        with urllib.request.urlopen(req6_child) as resp6_child:
+            child_tree = json.loads(resp6_child.read().decode())
+            print(f'[OK] Physical tree lazy children returned {len(child_tree["items"])} schemas (has_more={child_tree["has_more"]})')
 
 print('\n*** ALL LIVE BACKEND ENDPOINTS VERIFIED 100% OPERATIONAL ***')

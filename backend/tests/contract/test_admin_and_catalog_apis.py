@@ -165,8 +165,11 @@ async def test_physical_and_category_trees(
         )
         assert resp_phys.status_code == 200
         phys_data = resp_phys.json()
-        assert isinstance(phys_data, list)
-        assert len(phys_data) >= 1
+        assert isinstance(phys_data, dict)
+        assert isinstance(phys_data.get("items"), list)
+        assert len(phys_data["items"]) >= 1
+        assert "next_cursor" in phys_data
+        assert "has_more" in phys_data
 
         # Category tree
         resp_cat = await client.get(
@@ -175,7 +178,10 @@ async def test_physical_and_category_trees(
         )
         assert resp_cat.status_code == 200
         cat_data = resp_cat.json()
-        assert isinstance(cat_data, list)
+        assert isinstance(cat_data, dict)
+        assert isinstance(cat_data.get("items"), list)
+        assert "next_cursor" in cat_data
+        assert "has_more" in cat_data
 
 
 @pytest.mark.asyncio

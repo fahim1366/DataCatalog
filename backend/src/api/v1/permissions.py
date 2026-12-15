@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.src.api.dependencies.rbac import UserContext, get_current_user
+from backend.src.api.dependencies.rbac import UserContext, get_current_user, require_permission
 from backend.src.core.database import get_db_session
 from backend.src.models.identity import Group, Role, User
 from backend.src.models.rbac import (
@@ -67,7 +67,7 @@ class EffectivePermissionCheckResponse(BaseModel):
 )
 async def grant_permission_rule(
     payload: PermissionRuleCreateRequest,
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_ROLES)),
     db: AsyncSession = Depends(get_db_session),
 ) -> PermissionRuleResponse:
     """
@@ -171,7 +171,7 @@ async def list_permissions(
     resource_id: Optional[uuid.UUID] = Query(None, description="Filter by resource ID"),
     action: Optional[PermissionAction] = Query(None, description="Filter by permission action"),
     effect: Optional[PermissionEffect] = Query(None, description="Filter by permission effect"),
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_ROLES)),
     db: AsyncSession = Depends(get_db_session),
 ) -> List[PermissionRuleResponse]:
     """
@@ -207,7 +207,7 @@ async def list_permissions(
 )
 async def get_role_permissions(
     role_id: uuid.UUID,
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_ROLES)),
     db: AsyncSession = Depends(get_db_session),
 ) -> List[PermissionRuleResponse]:
     """
@@ -237,7 +237,7 @@ async def get_role_permissions(
 )
 async def revoke_permission_rule(
     rule_id: uuid.UUID,
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_ROLES)),
     db: AsyncSession = Depends(get_db_session),
 ) -> Response:
     """

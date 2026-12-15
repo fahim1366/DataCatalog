@@ -11,6 +11,7 @@ from backend.src.models.catalog import CatalogTable, DatabaseSchema, Tag, TagAss
 from backend.src.models.rbac import (
     Category,
     CategoryAssignment,
+    CategoryClosure,
     EntityType,
     PermissionAction,
     PermissionEffect,
@@ -334,4 +335,126 @@ class CategoryService:
 
         # Fallback for non-table entities
         return PermissionEffect.DENY
+
+    @staticmethod
+    async def create_category(
+        session: AsyncSession,
+        name: str,
+        description: Optional[str] = None,
+        parent_id: Optional[uuid.UUID] = None,
+        status: str = "ACTIVE",
+    ) -> Category:
+        """Creates a Category and atomically populates its category_closure ancestor links."""
+        if parent_id is not None:
+            parent = await session.get(Category, parent_id)
+            if parent is None:
+                raise ValueError(f"Parent category '{parent_id}' not found")
+
+        cat = Category(
+            id=uuid.uuid4(),
+            name=name,
+            description=description,
+            parent_id=parent_id,
+            status=status,
+        )
+        session.add(cat)
+        await session.flush()
+
+        # Self link (depth 0)
+        session.add(CategoryClosure(ancestor_id=cat.id, descendant_id=cat.id, depth=0))
+
+        # Copy all ancestor links from parent_id with depth + 1
+        if parent_id is not None:
+            await session.execute(
+                text(
+                    """
+                    INSERT INTO category_closure (ancestor_id, descendant_id, depth)
+                    SELECT ancestor_id, :new_id, depth + 1
+                    FROM category_closure
+                    WHERE descendant_id = :parent_id
+                    ON CONFLICT (ancestor_id, descendant_id) DO NOTHING
+                    """
+                ),
+                {"new_id": cat.id, "parent_id": parent_id},
+            )
+        await session.flush()
+        return cat
+
+    @staticmethod
+    async def reparent_category(
+        session: AsyncSession,
+        category_id: uuid.UUID,
+        new_parent_id: Optional[uuid.UUID],
+    ) -> Category:
+        """Moves a category subtree under new_parent_id, rejecting cycles and updating category_closure."""
+        cat = await session.get(Category, category_id)
+        if cat is None:
+            raise ValueError(f"Category '{category_id}' not found")
+
+        if new_parent_id is not None:
+            if new_parent_id == category_id:
+                raise ValueError("Cannot reparent a category to itself (cycle detected)")
+            cycle_check = await session.execute(
+                select(1).where(
+                    CategoryClosure.ancestor_id == category_id,
+                    CategoryClosure.descendant_id == new_parent_id,
+                )
+            )
+            if cycle_check.scalar_one_or_none() is not None:
+                raise ValueError("Cannot reparent a category under one of its own descendants (cycle detected)")
+
+            parent = await session.get(Category, new_parent_id)
+            if parent is None:
+                raise ValueError(f"Target parent category '{new_parent_id}' not found")
+
+        # 1. Delete old ancestor links where descendant is in subtree and ancestor is outside subtree
+        await session.execute(
+            text(
+                """
+                DELETE FROM category_closure
+                WHERE descendant_id IN (
+                    SELECT descendant_id FROM category_closure WHERE ancestor_id = :cat_id
+                )
+                AND ancestor_id NOT IN (
+                    SELECT descendant_id FROM category_closure WHERE ancestor_id = :cat_id
+                )
+                """
+            ),
+            {"cat_id": category_id},
+        )
+
+        # 2. Update parent_id
+        cat.parent_id = new_parent_id
+        await session.flush()
+
+        # 3. Insert cross-product of new_parent_id's ancestors x category_id's descendants
+        if new_parent_id is not None:
+            await session.execute(
+                text(
+                    """
+                    INSERT INTO category_closure (ancestor_id, descendant_id, depth)
+                    SELECT a.ancestor_id, d.descendant_id, a.depth + 1 + d.depth
+                    FROM category_closure a
+                    CROSS JOIN category_closure d
+                    WHERE a.descendant_id = :new_parent_id
+                      AND d.ancestor_id = :cat_id
+                    ON CONFLICT (ancestor_id, descendant_id) DO NOTHING
+                    """
+                ),
+                {"new_parent_id": new_parent_id, "cat_id": category_id},
+            )
+        await session.flush()
+        return cat
+
+    @staticmethod
+    async def delete_category(
+        session: AsyncSession,
+        category_id: uuid.UUID,
+    ) -> None:
+        """Deletes a category (category_closure rows cascade via ON DELETE CASCADE)."""
+        cat = await session.get(Category, category_id)
+        if cat is None:
+            raise ValueError(f"Category '{category_id}' not found")
+        await session.delete(cat)
+        await session.flush()
 

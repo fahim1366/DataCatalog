@@ -14,8 +14,7 @@ from sqlalchemy.orm import selectinload
 
 from backend.src.api.dependencies.rbac import (
     UserContext,
-    get_current_user,
-    user_rule_matches,
+    require_permission,
 )
 from backend.src.core.database import get_db_session
 from backend.src.models.audit import AuditLog
@@ -149,7 +148,7 @@ async def list_users(
     role_id: Optional[uuid.UUID] = Query(None, description="Filter by role ID"),
     group_id: Optional[uuid.UUID] = Query(None, description="Filter by group ID"),
     status: Optional[UserStatus] = Query(None, description="Filter by status (ACTIVE, SUSPENDED, DEACTIVATED)"),
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> Union[PaginatedUserResponse, List[UserResponse]]:
     stmt = (
@@ -251,41 +250,17 @@ async def list_users(
     return results
 
 
-async def require_manage_users(
-    user_ctx: UserContext = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db_session),
-) -> UserContext:
-    if user_ctx.is_superadmin:
-        return user_ctx
-    deny_stmt = select(1).where(
-        user_rule_matches(user_ctx),
-        PermissionRule.action == PermissionAction.MANAGE_USERS,
-        PermissionRule.effect == PermissionEffect.DENY,
-    )
-    if (await db.execute(deny_stmt)).scalar_one_or_none() is not None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden: Access to manage users is explicitly denied.",
-        )
-    allow_stmt = select(1).where(
-        user_rule_matches(user_ctx),
-        PermissionRule.action == PermissionAction.MANAGE_USERS,
-        PermissionRule.effect == PermissionEffect.ALLOW,
-    )
-    if (await db.execute(allow_stmt)).scalar_one_or_none() is None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden: User lacks MANAGE_USERS permission.",
-        )
-    return user_ctx
-
-
 @router.post("", response_model=UserResponse, status_code=status.HTTP_201_CREATED, summary="Create a new user")
 async def create_user(
     payload: UserCreateRequest,
-    user_ctx: UserContext = Depends(require_manage_users),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> UserResponse:
+    if payload.is_superadmin and not user_ctx.is_superadmin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="فقط مدیر ارشد سیستم (Superadmin) مجاز به اعطای دسترسی Superadmin است.",
+        )
     # Check unique username or email
     stmt = select(User).where((User.username == payload.username) | (User.email == payload.email))
     existing = (await db.execute(stmt)).scalar_one_or_none()
@@ -372,7 +347,7 @@ async def create_user(
 @router.get("/{user_id}", response_model=UserResponse, summary="Get user by ID")
 async def get_user_by_id(
     user_id: uuid.UUID,
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> UserResponse:
     stmt = (
@@ -412,7 +387,7 @@ async def get_user_by_id(
 @router.get("/{user_id}/details", response_model=UserDetailResponse, summary="Get full user profile & stats")
 async def get_user_details(
     user_id: uuid.UUID,
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> UserDetailResponse:
     u_resp = await get_user_by_id(user_id=user_id, user_ctx=user_ctx, db=db)
@@ -467,7 +442,7 @@ async def get_user_details(
 async def update_user(
     user_id: uuid.UUID,
     payload: UserUpdateRequest,
-    user_ctx: UserContext = Depends(require_manage_users),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> UserResponse:
     user = await db.get(User, user_id)
@@ -505,6 +480,11 @@ async def update_user(
         user.status = payload.status
 
     if payload.is_superadmin is not None:
+        if payload.is_superadmin and not user_ctx.is_superadmin:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="فقط مدیر ارشد سیستم (Superadmin) مجاز به اعطای دسترسی Superadmin است.",
+            )
         diff["is_superadmin"] = {"old": user.is_superadmin, "new": payload.is_superadmin}
         user.is_superadmin = payload.is_superadmin
 
@@ -553,7 +533,7 @@ async def update_user(
 async def reset_password(
     user_id: uuid.UUID,
     payload: ResetPasswordRequest,
-    user_ctx: UserContext = Depends(require_manage_users),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> Dict[str, str]:
     user = await db.get(User, user_id)
@@ -582,7 +562,7 @@ async def reset_password(
 async def update_user_status(
     user_id: uuid.UUID,
     payload: UserStatusUpdateRequest,
-    user_ctx: UserContext = Depends(require_manage_users),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> UserResponse:
     user = await db.get(User, user_id)
@@ -611,7 +591,7 @@ async def update_user_status(
 async def update_user_roles(
     user_id: uuid.UUID,
     payload: UserRolesUpdateRequest,
-    user_ctx: UserContext = Depends(require_manage_users),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> UserResponse:
     user = await db.get(User, user_id)
@@ -654,7 +634,7 @@ async def update_user_roles(
 @router.get("/{user_id}/groups", response_model=List[Dict[str, Any]], summary="Get user groups")
 async def get_user_groups(
     user_id: uuid.UUID,
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> List[Dict[str, Any]]:
     stmt = (
@@ -680,7 +660,7 @@ async def get_user_groups(
 async def update_user_groups(
     user_id: uuid.UUID,
     payload: UserGroupsUpdateRequest,
-    user_ctx: UserContext = Depends(require_manage_users),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> List[Dict[str, Any]]:
     user = await db.get(User, user_id)
@@ -718,7 +698,7 @@ async def update_user_groups(
 async def get_user_direct_permissions(
     user_id: uuid.UUID,
     resource_type: Optional[ResourceType] = None,
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> List[Dict[str, Any]]:
     stmt = select(PermissionRule).where(PermissionRule.user_id == user_id)
@@ -744,7 +724,7 @@ async def get_user_direct_permissions(
 async def bulk_update_user_permissions(
     user_id: uuid.UUID,
     payload: BulkUserPermissionsRequest,
-    user_ctx: UserContext = Depends(require_manage_users),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> List[Dict[str, Any]]:
     user = await db.get(User, user_id)
@@ -791,7 +771,7 @@ async def bulk_update_user_permissions(
 async def delete_user_permission_rule(
     user_id: uuid.UUID,
     rule_id: uuid.UUID,
-    user_ctx: UserContext = Depends(require_manage_users),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> None:
     rule = await db.get(PermissionRule, rule_id)
@@ -821,7 +801,7 @@ async def get_user_effective_permissions(
     user_id: uuid.UUID,
     search: Optional[str] = Query(None, description="Filter by resource name"),
     action: Optional[PermissionAction] = Query(None, description="Filter by action"),
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> List[EffectivePermissionRow]:
     user = await db.get(User, user_id)
@@ -844,7 +824,7 @@ async def get_user_effective_permissions(
 async def get_user_activity(
     user_id: uuid.UUID,
     limit: int = Query(50, ge=1, le=200),
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> List[UserActivityItem]:
     user = await db.get(User, user_id)
@@ -882,7 +862,7 @@ async def get_user_activity(
 @router.get("/{user_id}/databases", response_model=List[uuid.UUID], summary="Get databases assigned to user")
 async def get_user_assigned_databases(
     user_id: uuid.UUID,
-    user_ctx: UserContext = Depends(get_current_user),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> List[uuid.UUID]:
     stmt = select(PermissionRule.resource_id).where(
@@ -898,7 +878,7 @@ async def get_user_assigned_databases(
 async def update_user_assigned_databases(
     user_id: uuid.UUID,
     payload: UserDatabaseAccessUpdateRequest,
-    user_ctx: UserContext = Depends(require_manage_users),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> List[uuid.UUID]:
     user = await db.get(User, user_id)
@@ -944,7 +924,7 @@ async def update_user_assigned_databases(
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete user")
 async def delete_user(
     user_id: uuid.UUID,
-    user_ctx: UserContext = Depends(require_manage_users),
+    user_ctx: UserContext = Depends(require_permission(PermissionAction.MANAGE_USERS)),
     db: AsyncSession = Depends(get_db_session),
 ) -> None:
     if user_id == user_ctx.user_id:

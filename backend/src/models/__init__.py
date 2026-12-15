@@ -1,4 +1,11 @@
-from backend.src.models.ai_embeddings import CatalogTableEmbedding
+from backend.src.models.ai_embeddings import (
+    CatalogTableEmbedding,
+    KnowledgeDocument,
+    KnowledgeDocumentChunk,
+    KnowledgeDocumentStatus,
+    KnowledgeScopeType,
+)
+from backend.src.models.async_jobs import AsyncJob, AsyncJobStatus, AsyncJobType
 from backend.src.models.audit import AuditLog
 from backend.src.models.base import Base
 from backend.src.models.catalog import (
@@ -11,11 +18,17 @@ from backend.src.models.catalog import (
     Tag,
     TagAssignment,
 )
-from backend.src.models.connections import DatabaseConnection, DatabaseEngine, SyncSchedule
+from backend.src.models.connections import (
+    DatabaseConnection,
+    DatabaseEngine,
+    DbUserAnnotation,
+    SyncSchedule,
+)
 from backend.src.models.identity import Group, GroupRole, Role, User, UserGroup, UserRole, UserStatus
 from backend.src.models.rbac import (
     Category,
     CategoryAssignment,
+    CategoryClosure,
     EntityType,
     PermissionAction,
     PermissionEffect,
@@ -47,10 +60,12 @@ __all__ = [
     "ResourceType",
     "Category",
     "CategoryAssignment",
+    "CategoryClosure",
     "EntityType",
     # Connections
     "DatabaseConnection",
     "DatabaseEngine",
+    "DbUserAnnotation",
     "SyncSchedule",
     # Sync Jobs & Statistics
     "SyncJob",
@@ -74,4 +89,12 @@ __all__ = [
     "AuditLog",
     # AI Embeddings
     "CatalogTableEmbedding",
+    "KnowledgeDocument",
+    "KnowledgeDocumentChunk",
+    "KnowledgeDocumentStatus",
+    "KnowledgeScopeType",
+    # Async Jobs
+    "AsyncJob",
+    "AsyncJobType",
+    "AsyncJobStatus",
 ]

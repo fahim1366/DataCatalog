@@ -4,7 +4,7 @@
     <header class="app-header">
       <div class="header-right">
         <button class="toggle-btn" (click)="toggleSidebar()" aria-label="تغییر وضعیت نوار ناوبری">
-          ☰
+          <i class="pi pi-bars"></i>
         </button>
 
         <div class="brand-group">
@@ -22,7 +22,7 @@
       <!-- Top Global Search Bar with Ctrl+K shortcut -->
       <div class="header-search-container" role="search">
         <div class="header-search-box">
-          <span class="header-search-icon">🔍</span>
+          <span class="header-search-icon"><i class="pi pi-search"></i></span>
           <input
             #globalSearchInput
             type="text"
@@ -40,73 +40,91 @@
 
       <!-- Header Left Actions (Live Role Switcher & User Profile) -->
       <div class="header-left">
-        <!-- Live Role Switcher Dropdown -->
+        <!-- User Profile / Dev-only Live Role Switcher -->
         <div class="role-switcher-container">
-          <button
-            type="button"
-            class="role-switcher-btn"
-            (click)="toggleRoleDropdown()"
-            [disabled]="isSwitchingRole()"
-          >
-            <span class="role-indicator-dot"></span>
-            <span class="role-label">
-              @if (isSwitchingRole()) {
-                <span>در حال تغییر نقش...</span>
-              } @else {
+          @if (showDemoRoleSwitcher) {
+            <button
+              type="button"
+              class="role-switcher-btn"
+              (click)="toggleRoleDropdown()"
+              [disabled]="isSwitchingRole()"
+            >
+              <span class="role-indicator-dot"></span>
+              <span class="role-label">
+                @if (isSwitchingRole()) {
+                  <span>در حال تغییر نقش...</span>
+                } @else {
+                  <span>کاربر جاری: <strong class="mono-font">{{ authService.currentUser()?.username || 'ناشناس' }}</strong></span>
+                }
+              </span>
+              <span class="role-badge">
+                @if (authService.currentUser()?.is_superadmin) {
+                  مدیر ارشد
+                } @else if (authService.currentUser()?.roles?.includes('DataSteward')) {
+                  راهبر داده
+                } @else {
+                  تحلیلگر داده
+                }
+              </span>
+              <span class="arrow-down"><i class="pi pi-chevron-down"></i></span>
+            </button>
+
+            @if (isRoleDropdownOpen()) {
+              <div class="role-dropdown-menu" (click)="$event.stopPropagation()">
+                <div class="dropdown-header">تغییر زنده نقش و بازبینی ماتریس RBAC:</div>
+
+                <button
+                  class="role-option"
+                  [class.active]="authService.currentUser()?.username === 'admin'"
+                  (click)="switchRole('admin')"
+                >
+                  <div class="role-tag tag-admin">SuperAdmin</div>
+                  <div class="role-info">
+                    <strong>مدیر ارشد سامانه (admin)</strong>
+                    <small>دسترسی نامحدود به تمامی جداول، ویرایش و لاگ</small>
+                  </div>
+                </button>
+
+                <button
+                  class="role-option"
+                  [class.active]="authService.currentUser()?.username === 'steward'"
+                  (click)="switchRole('steward')"
+                >
+                  <div class="role-tag tag-steward">Data Steward</div>
+                  <div class="role-info">
+                    <strong>راهبر داده (steward)</strong>
+                    <small>ویرایش توضیحات و مدیریت دسته‌بندی‌ها</small>
+                  </div>
+                </button>
+
+                <button
+                  class="role-option"
+                  [class.active]="authService.currentUser()?.username === 'analyst'"
+                  (click)="switchRole('analyst')"
+                >
+                  <div class="role-tag tag-analyst">Data Analyst</div>
+                  <div class="role-info">
+                    <strong>تحلیلگر داده (analyst - فقط خواندنی)</strong>
+                    <small>عدم نمایش جداول محرمانه حقوق (DENY) و عدم امکان ویرایش</small>
+                  </div>
+                </button>
+              </div>
+            }
+          } @else {
+            <div class="role-switcher-btn">
+              <span class="role-indicator-dot"></span>
+              <span class="role-label">
                 <span>کاربر جاری: <strong class="mono-font">{{ authService.currentUser()?.username || 'ناشناس' }}</strong></span>
-              }
-            </span>
-            <span class="role-badge">
-              @if (authService.currentUser()?.is_superadmin) {
-                مدیر ارشد
-              } @else if (authService.currentUser()?.roles?.includes('DataSteward')) {
-                راهبر داده
-              } @else {
-                تحلیلگر داده
-              }
-            </span>
-            <span class="arrow-down">▼</span>
-          </button>
-
-          @if (isRoleDropdownOpen()) {
-            <div class="role-dropdown-menu" (click)="$event.stopPropagation()">
-              <div class="dropdown-header">تغییر زنده نقش و بازبینی ماتریس RBAC:</div>
-
-              <button
-                class="role-option"
-                [class.active]="authService.currentUser()?.username === 'admin'"
-                (click)="switchRole('admin')"
-              >
-                <div class="role-tag tag-admin">SuperAdmin</div>
-                <div class="role-info">
-                  <strong>مدیر ارشد سامانه (admin)</strong>
-                  <small>دسترسی نامحدود به تمامی جداول، ویرایش و لاگ</small>
-                </div>
-              </button>
-
-              <button
-                class="role-option"
-                [class.active]="authService.currentUser()?.username === 'steward'"
-                (click)="switchRole('steward')"
-              >
-                <div class="role-tag tag-steward">Data Steward</div>
-                <div class="role-info">
-                  <strong>راهبر داده (steward)</strong>
-                  <small>ویرایش توضیحات و مدیریت دسته‌بندی‌ها</small>
-                </div>
-              </button>
-
-              <button
-                class="role-option"
-                [class.active]="authService.currentUser()?.username === 'analyst'"
-                (click)="switchRole('analyst')"
-              >
-                <div class="role-tag tag-analyst">Data Analyst</div>
-                <div class="role-info">
-                  <strong>تحلیلگر داده (analyst - فقط خواندنی)</strong>
-                  <small>عدم نمایش جداول محرمانه حقوق (DENY) و عدم امکان ویرایش</small>
-                </div>
-              </button>
+              </span>
+              <span class="role-badge">
+                @if (authService.currentUser()?.is_superadmin) {
+                  مدیر ارشد
+                } @else if (authService.currentUser()?.roles?.includes('DataSteward')) {
+                  راهبر داده
+                } @else {
+                  تحلیلگر داده
+                }
+              </span>
             </div>
           }
         </div>
@@ -132,11 +150,11 @@
           <div class="nav-section">
             <div class="nav-section-title">کاوش و مستندسازی</div>
             <a class="nav-item" routerLink="/catalog" routerLinkActive="active" id="nav-catalog">
-              <span class="nav-icon">📊</span>
+              <span class="nav-icon"><i class="pi pi-chart-bar"></i></span>
               <span class="nav-text">کاوشگر کاتالوگ</span>
             </a>
             <a class="nav-item" routerLink="/versions" routerLinkActive="active" id="nav-diff">
-              <span class="nav-icon">🔄</span>
+              <span class="nav-icon"><i class="pi pi-sync"></i></span>
               <span class="nav-text">مقایسه نسخه‌ها</span>
             </a>
           </div>
@@ -153,7 +171,7 @@
               id="nav-connections"
               *hasPermission="'MANAGE_CONNECTIONS'"
             >
-              <span class="nav-icon">🔌</span>
+              <span class="nav-icon"><i class="pi pi-link"></i></span>
               <span class="nav-text">پایگاه‌های داده</span>
             </a>
             <a
@@ -163,7 +181,7 @@
               id="nav-taxonomy"
               *hasPermission="'MANAGE_CATEGORIES'"
             >
-              <span class="nav-icon">📁</span>
+              <span class="nav-icon"><i class="pi pi-folder"></i></span>
               <span class="nav-text">دسته‌بندی موضوعات</span>
             </a>
             <a
@@ -173,7 +191,7 @@
               id="nav-schedules"
               *hasPermission="'MANAGE_SCHEDULES'"
             >
-              <span class="nav-icon">⏱️</span>
+              <span class="nav-icon"><i class="pi pi-clock"></i></span>
               <span class="nav-text">زمان‌بندی بروزرسانی</span>
             </a>
             <a
@@ -183,7 +201,7 @@
               id="nav-sync-monitor"
               *hasPermission="'MANAGE_SCHEDULES'"
             >
-              <span class="nav-icon">📡</span>
+              <span class="nav-icon"><i class="pi pi-wifi"></i></span>
               <span class="nav-text">پایش همگامسازی</span>
             </a>
           </div>
@@ -200,7 +218,7 @@
               id="nav-users"
               *hasPermission="'MANAGE_USERS'"
             >
-              <span class="nav-icon">👥</span>
+              <span class="nav-icon"><i class="pi pi-users"></i></span>
               <span class="nav-text">مدیریت کاربران</span>
             </a>
             <a
@@ -210,7 +228,7 @@
               id="nav-roles"
               *hasPermission="'MANAGE_ROLES'"
             >
-              <span class="nav-icon">🛡️</span>
+              <span class="nav-icon"><i class="pi pi-shield"></i></span>
               <span class="nav-text">مدیریت نقش‌ها</span>
             </a>
             <a
@@ -220,7 +238,7 @@
               id="nav-db-users"
               *hasPermission="'MANAGE_DB_USERS'"
             >
-              <span class="nav-icon">🗄️</span>
+              <span class="nav-icon"><i class="pi pi-database"></i></span>
               <span class="nav-text">پایش کاربران دیتابیس</span>
             </a>
           </div>
@@ -237,7 +255,7 @@
               id="nav-reports"
               *hasPermission="'EXPORT_REPORTS'"
             >
-              <span class="nav-icon">📈</span>
+              <span class="nav-icon"><i class="pi pi-chart-line"></i></span>
               <span class="nav-text">گزارش‌گیری کاتالوگ</span>
             </a>
             <a
@@ -247,7 +265,7 @@
               id="nav-audit"
               *hasPermission="'VIEW_AUDIT_LOGS'"
             >
-              <span class="nav-icon">📜</span>
+              <span class="nav-icon"><i class="pi pi-history"></i></span>
               <span class="nav-text">لاگ‌های ممیزی</span>
             </a>
           </div>
@@ -256,7 +274,7 @@
         <!-- Sidebar Footer Status -->
         <div class="sidebar-footer">
           <div class="security-chip">
-            <span class="shield-icon">🔒</span>
+            <span class="shield-icon"><i class="pi pi-lock"></i></span>
             <span>حفاظت شده با PostgreSQL 16 & AES-256</span>
           </div>
         </div>

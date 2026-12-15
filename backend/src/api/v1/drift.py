@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from backend.src.api.dependencies.rbac import UserContext, get_current_user
+from backend.src.api.dependencies.rbac import UserContext, build_table_rbac_filter, get_current_user
 from backend.src.core.database import get_db_session
 from backend.src.models.catalog import CatalogTable
 from backend.src.models.rbac import EntityType, PermissionAction, PermissionEffect
@@ -42,7 +42,8 @@ async def get_table_drift_details(
     Returns side-by-side comparison between native source database comment and
     curated approved description for a table and its columns.
     """
-    stmt = (
+    rbac_filter = build_table_rbac_filter(user_ctx, PermissionAction.VIEW_METADATA)
+    stmt = rbac_filter(
         select(CatalogTable)
         .options(selectinload(CatalogTable.columns))
         .where(CatalogTable.id == table_id)

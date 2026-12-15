@@ -479,68 +479,6 @@
   gap: 8px;
 }
 
-/* Policy Selector Strip */
-.policy-selector-strip {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 14px;
-  background-color: var(--slate-50);
-  border: 1px solid var(--slate-200);
-  border-radius: var(--radius-md);
-  margin-top: 10px;
-}
-
-.policy-label-group {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.82rem;
-  font-weight: 700;
-  color: var(--slate-700);
-  white-space: nowrap;
-}
-
-.policy-icon {
-  font-size: 1rem;
-}
-
-.policy-radio-group {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.policy-radio-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  font-size: 0.82rem;
-  font-weight: 500;
-  color: var(--slate-700);
-  user-select: none;
-  transition: color 0.15s ease;
-}
-
-.policy-radio-label:hover {
-  color: var(--primary-600);
-}
-
-.policy-radio-label input[type="radio"] {
-  cursor: pointer;
-  accent-color: #2563eb;
-  width: 15px;
-  height: 15px;
-  margin: 0;
-}
-
-.policy-radio-label.selected {
-  font-weight: 600;
-  color: var(--primary-700);
-}
-
 /* Scope Summary Section: Breadcrumb & 4-Card KPI Strip */
 .scope-summary-section {
   display: flex;

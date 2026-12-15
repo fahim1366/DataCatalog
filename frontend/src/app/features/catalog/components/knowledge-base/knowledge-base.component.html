@@ -1,0 +1,231 @@
+<div class="kb-page" dir="rtl">
+  <header class="kb-header">
+    <div>
+      <h1 class="kb-title">پایگاه دانش و اسناد پروژه</h1>
+      <p class="kb-subtitle">
+        مدیریت اسناد مرجع پروژه (PDF، Word، Markdown، TXT) برای پاسخ‌گویی مستند دستیار هوشمند و تولید توضیحات کاتالوگ
+      </p>
+    </div>
+    <a routerLink="/catalog" class="kb-back-link">
+      <i class="pi pi-arrow-right"></i>
+      بازگشت به کاوشگر کاتالوگ
+    </a>
+  </header>
+
+  @if (errorMessage(); as err) {
+    <div class="kb-alert kb-alert-error">
+      <i class="pi pi-exclamation-triangle"></i>
+      <span>{{ err }}</span>
+    </div>
+  }
+
+  @if (successMessage(); as ok) {
+    <div class="kb-alert kb-alert-success">
+      <i class="pi pi-check-circle"></i>
+      <span>{{ ok }}</span>
+    </div>
+  }
+
+  <!-- Upload Card (Permission-gated) -->
+  <section class="kb-upload-card" *hasPermission="['EDIT_DESCRIPTION', 'MANAGE_CONNECTIONS']">
+    <h2 class="kb-section-title">بارگذاری سند جدید</h2>
+
+    <div
+      class="kb-dropzone"
+      [class.kb-dropzone-active]="isDragging()"
+      (dragover)="onDragOver($event)"
+      (dragleave)="onDragLeave($event)"
+      (drop)="onDrop($event)"
+    >
+      <input
+        type="file"
+        id="kbFileInput"
+        class="kb-file-input"
+        accept=".pdf,.docx,.md,.txt"
+        (change)="onFileSelected($event)"
+      />
+      <label for="kbFileInput" class="kb-dropzone-label">
+        <i class="pi pi-cloud-upload kb-upload-icon"></i>
+        @if (selectedFile(); as file) {
+          <span class="kb-selected-name">{{ file.name }} ({{ formatFileSize(file.size) }})</span>
+        } @else {
+          <span>فایل را اینجا بکشید و رها کنید یا برای انتخاب کلیک کنید</span>
+          <small>فرمت‌های مجاز: PDF, DOCX, MD, TXT • حداکثر حجم: ۲۰ مگابایت</small>
+        }
+      </label>
+    </div>
+
+    <div class="kb-upload-fields">
+      <div class="kb-field">
+        <label>عنوان سند (اختیاری)</label>
+        <input
+          type="text"
+          [ngModel]="uploadTitle()"
+          (ngModelChange)="uploadTitle.set($event)"
+          placeholder="مثال: راهنمای مدل داده فروش"
+        />
+      </div>
+
+      <div class="kb-field">
+        <label>محدوده دسترسی (Scope)</label>
+        <select [ngModel]="uploadScopeType()" (ngModelChange)="uploadScopeType.set($event)">
+          <option value="GLOBAL">سراسری (Global)</option>
+          <option value="DATABASE">پایگاه داده (Database)</option>
+          <option value="SCHEMA">اسکیما (Schema)</option>
+          <option value="CATEGORY">دسته‌بندی (Category)</option>
+        </select>
+      </div>
+
+      @if (uploadScopeType() !== 'GLOBAL') {
+        <div class="kb-field">
+          <label>شناسه محدوده (UUID)</label>
+          <input
+            type="text"
+            class="mono-font"
+            [ngModel]="uploadScopeId()"
+            (ngModelChange)="uploadScopeId.set($event)"
+            placeholder="00000000-0000-0000-0000-000000000000"
+          />
+        </div>
+      }
+
+      <div class="kb-field kb-field-action">
+        <button
+          type="button"
+          class="kb-btn-primary"
+          [disabled]="!selectedFile() || isUploading()"
+          (click)="upload()"
+        >
+          @if (isUploading()) {
+            <i class="pi pi-spin pi-spinner"></i>
+            <span>در حال ارسال...</span>
+          } @else {
+            <i class="pi pi-upload"></i>
+            <span>بارگذاری و ایندکس</span>
+          }
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Documents List -->
+  <section class="kb-table-card">
+    <div class="kb-table-toolbar">
+      <h2 class="kb-section-title">فهرست اسناد ({{ total() }})</h2>
+      <div class="kb-filters">
+        <select
+          [ngModel]="filterScopeType()"
+          (ngModelChange)="filterScopeType.set($event); page.set(1); loadDocuments()"
+        >
+          <option value="">همه محدوده‌ها</option>
+          <option value="GLOBAL">سراسری</option>
+          <option value="DATABASE">پایگاه داده</option>
+          <option value="SCHEMA">اسکیما</option>
+          <option value="CATEGORY">دسته‌بندی</option>
+        </select>
+
+        <select
+          [ngModel]="filterStatus()"
+          (ngModelChange)="filterStatus.set($event); page.set(1); loadDocuments()"
+        >
+          <option value="">همه وضعیت‌ها</option>
+          <option value="PENDING">در صف</option>
+          <option value="INDEXING">در حال ایندکس</option>
+          <option value="READY">آماده</option>
+          <option value="FAILED">خطا</option>
+        </select>
+      </div>
+    </div>
+
+    @if (isLoading() && documents().length === 0) {
+      <div class="kb-empty">در حال بارگذاری اسناد...</div>
+    } @else if (documents().length === 0) {
+      <div class="kb-empty">هیچ سندی با فیلترهای انتخاب‌شده یافت نشد.</div>
+    } @else {
+      <div class="kb-table-wrapper">
+        <table class="kb-table">
+          <thead>
+            <tr>
+              <th>عنوان / نام فایل</th>
+              <th>محدوده</th>
+              <th>حجم</th>
+              <th>وضعیت</th>
+              <th>تعداد قطعات</th>
+              <th>بارگذار</th>
+              <th>عملیات</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (doc of documents(); track doc.id) {
+              <tr>
+                <td>
+                  <div class="kb-doc-title">{{ doc.title }}</div>
+                  <div class="kb-doc-filename mono-font">{{ doc.filename }}</div>
+                </td>
+                <td>
+                  <span class="kb-scope-badge">{{ scopeLabel(doc.scope_type) }}</span>
+                </td>
+                <td class="mono-font">{{ formatFileSize(doc.file_size_bytes) }}</td>
+                <td>
+                  <span
+                    class="kb-status-badge"
+                    [class.status-pending]="doc.status === 'PENDING'"
+                    [class.status-indexing]="doc.status === 'INDEXING'"
+                    [class.status-ready]="doc.status === 'READY'"
+                    [class.status-failed]="doc.status === 'FAILED'"
+                    [title]="doc.error_message || ''"
+                  >
+                    {{ statusLabel(doc.status) }}
+                  </span>
+                </td>
+                <td class="mono-font">{{ doc.chunk_count }}</td>
+                <td>{{ doc.uploaded_by_username || '—' }}</td>
+                <td>
+                  <div class="kb-actions" *hasPermission="['EDIT_DESCRIPTION', 'MANAGE_CONNECTIONS']">
+                    <button
+                      type="button"
+                      class="kb-btn-icon"
+                      [disabled]="doc.status === 'PENDING' || doc.status === 'INDEXING'"
+                      (click)="reindex(doc)"
+                      title="بازایندکس سند"
+                    >
+                      <i class="pi pi-refresh"></i>
+                    </button>
+                    <button
+                      type="button"
+                      class="kb-btn-icon kb-btn-danger"
+                      (click)="deleteDoc(doc)"
+                      title="حذف سند"
+                    >
+                      <i class="pi pi-trash"></i>
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <div class="kb-pagination">
+        <button
+          type="button"
+          class="kb-btn-page"
+          [disabled]="page() <= 1"
+          (click)="changePage(page() - 1)"
+        >
+          قبلی
+        </button>
+        <span>صفحه {{ page() }} از {{ totalPages() }}</span>
+        <button
+          type="button"
+          class="kb-btn-page"
+          [disabled]="page() >= totalPages()"
+          (click)="changePage(page() + 1)"
+        >
+          بعدی
+        </button>
+      </div>
+    }
+  </section>
+</div>

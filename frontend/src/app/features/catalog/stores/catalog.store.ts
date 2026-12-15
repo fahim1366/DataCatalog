@@ -2,17 +2,21 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import {
+  AiJobAcceptedResponse,
+  AiJobStatusResponse,
   BulkTagRequest,
   CatalogObjectsResponse,
   CategoryTreeNode,
   ChangeLogItem,
   ColumnItem,
   KeysetPageInfo,
+  PaginatedTreeResponse,
   PhysicalDatabaseNode,
   SearchHit,
   SearchResponse,
   TableDetail,
   TableItem,
+  TreeNodeItem,
 } from '../models/catalog.models';
 
 export interface CatalogFilterOptions {
@@ -41,6 +45,10 @@ export class CatalogStore {
   private readonly _activeFilter = signal<string>('');
   private readonly _activeFilterOptions = signal<CatalogFilterOptions>({});
   private readonly _error = signal<string | null>(null);
+  private readonly _physicalTreeNextCursor = signal<string | null>(null);
+  private readonly _physicalTreeHasMore = signal<boolean>(false);
+  private readonly _categoryTreeNextCursor = signal<string | null>(null);
+  private readonly _categoryTreeHasMore = signal<boolean>(false);
 
   // Public readonly selectors
   readonly tables = this._tables.asReadonly();
@@ -50,6 +58,10 @@ export class CatalogStore {
   readonly activeFilter = this._activeFilter.asReadonly();
   readonly activeFilterOptions = this._activeFilterOptions.asReadonly();
   readonly error = this._error.asReadonly();
+  readonly physicalTreeNextCursor = this._physicalTreeNextCursor.asReadonly();
+  readonly physicalTreeHasMore = this._physicalTreeHasMore.asReadonly();
+  readonly categoryTreeNextCursor = this._categoryTreeNextCursor.asReadonly();
+  readonly categoryTreeHasMore = this._categoryTreeHasMore.asReadonly();
 
   // Computed signals
   readonly hasMore = computed<boolean>(() => this._pageInfo()?.has_next_page ?? false);
@@ -150,7 +162,7 @@ export class CatalogStore {
     );
 
     this._searchHits.update(list =>
-      list.map(hit => (hit.id === tableId ? { ...hit, effective_description: newDesc } : hit))
+      list.map(hit => (hit.id === tableId ? { ...hit, approved_description: newDesc, effective_description: newDesc } : hit))
     );
   }
 
@@ -180,12 +192,37 @@ export class CatalogStore {
   }
 
   /**
-   * Generates AI-suggested descriptions for a table and its columns via local Ollama.
+   * Generates AI-suggested descriptions for a table and its columns via async 202 job + polling.
    */
-  async generateAiDescriptions(tableId: string): Promise<TableDetail> {
-    return firstValueFrom(
-      this.http.post<TableDetail>(`/api/v1/tables/${tableId}/generate-ai-descriptions`, {})
+  async generateAiDescriptions(
+    tableId: string,
+    pollIntervalMs = 1500,
+    useKnowledgeDocs = true
+  ): Promise<TableDetail> {
+    const accepted = await firstValueFrom(
+      this.http.post<AiJobAcceptedResponse>(`/api/v1/tables/${tableId}/generate-ai-descriptions`, {
+        use_knowledge_docs: useKnowledgeDocs,
+      })
     );
+
+    const statusUrl = accepted.status_url || `/api/v1/ai/jobs/${accepted.job_id}/status`;
+    const maxAttempts = 200;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const jobStatus = await firstValueFrom(this.http.get<AiJobStatusResponse>(statusUrl));
+      if (jobStatus.status === 'COMPLETED') {
+        return this.getTableDetails(tableId);
+      }
+      if (jobStatus.status === 'FAILED') {
+        throw new Error(jobStatus.error_message || 'تولید توضیحات هوشمند با خطا مواجه شد.');
+      }
+      if (pollIntervalMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    }
+
+    throw new Error('زمان انتظار برای تکمیل تولید توضیحات هوشمند به پایان رسید.');
   }
 
   /**
@@ -199,7 +236,15 @@ export class CatalogStore {
       list.map((t) => (t.id === tableId ? { ...t, effective_description: updated.effective_description } : t))
     );
     this._searchHits.update((list) =>
-      list.map((hit) => (hit.id === tableId ? { ...hit, effective_description: updated.effective_description } : hit))
+      list.map((hit) =>
+        hit.id === tableId
+          ? {
+              ...hit,
+              approved_description: updated.approved_description,
+              effective_description: updated.effective_description,
+            }
+          : hit
+      )
     );
     return updated;
   }
@@ -246,7 +291,7 @@ export class CatalogStore {
   }
 
   /**
-   * Fetches physical database tree with optional advanced search and filtering.
+   * Fetches physical database tree (top-level connections) with optional advanced search and filtering.
    */
   async getPhysicalTree(filters?: {
     search?: string;
@@ -254,6 +299,8 @@ export class CatalogStore {
     host?: string;
     owner?: string;
     is_active?: boolean;
+    cursor?: string;
+    limit?: number;
   }): Promise<PhysicalDatabaseNode[]> {
     let params = new HttpParams();
     if (filters?.search) params = params.set('search', filters.search);
@@ -261,7 +308,45 @@ export class CatalogStore {
     if (filters?.host) params = params.set('host', filters.host);
     if (filters?.owner) params = params.set('owner', filters.owner);
     if (filters?.is_active !== undefined) params = params.set('is_active', String(filters.is_active));
-    return firstValueFrom(this.http.get<PhysicalDatabaseNode[]>('/api/v1/tables/tree/physical', { params }));
+    if (filters?.cursor) params = params.set('cursor', filters.cursor);
+    if (filters?.limit !== undefined) params = params.set('limit', String(filters.limit));
+
+    const res = await firstValueFrom(
+      this.http.get<PaginatedTreeResponse>('/api/v1/tables/tree/physical', { params })
+    );
+    this._physicalTreeNextCursor.set(res.next_cursor ?? null);
+    this._physicalTreeHasMore.set(Boolean(res.has_more));
+    return (res.items || []).map((item: TreeNodeItem) => ({
+      id: item.id,
+      name: item.name,
+      database_name: item.metadata?.['database_name'] ?? item.name,
+      engine_type: item.metadata?.['engine_type'] ?? '',
+      host: item.metadata?.['host'] ?? null,
+      port: item.metadata?.['port'] ?? null,
+      owner: item.metadata?.['owner'] ?? null,
+      collation: item.metadata?.['collation'] ?? null,
+      is_active: item.metadata?.['is_active'] ?? true,
+      has_children: item.has_children,
+      child_count: item.child_count,
+      schemas: [],
+    }));
+  }
+
+  /**
+   * Lazy-loads child nodes (schemas or tables) for a physical tree node.
+   */
+  async getPhysicalTreeChildren(
+    parentId: string,
+    nodeType: 'schema' | 'table',
+    cursor?: string,
+    limit?: number
+  ): Promise<PaginatedTreeResponse> {
+    let params = new HttpParams()
+      .set('parent_id', parentId)
+      .set('node_type', nodeType);
+    if (cursor) params = params.set('cursor', cursor);
+    if (limit !== undefined) params = params.set('limit', String(limit));
+    return firstValueFrom(this.http.get<PaginatedTreeResponse>('/api/v1/tables/tree/physical', { params }));
   }
 
   /**
@@ -282,10 +367,48 @@ export class CatalogStore {
   }
 
   /**
-   * Fetches category business hierarchy tree.
+   * Fetches category business hierarchy tree (root level).
    */
-  async getCategoryTree(): Promise<CategoryTreeNode[]> {
-    return firstValueFrom(this.http.get<CategoryTreeNode[]>('/api/v1/categories/tree'));
+  async getCategoryTree(cursor?: string, limit?: number): Promise<CategoryTreeNode[]> {
+    let params = new HttpParams();
+    if (cursor) params = params.set('cursor', cursor);
+    if (limit !== undefined) params = params.set('limit', String(limit));
+    const res = await firstValueFrom(
+      this.http.get<PaginatedTreeResponse>('/api/v1/categories/tree', { params })
+    );
+    this._categoryTreeNextCursor.set(res.next_cursor ?? null);
+    this._categoryTreeHasMore.set(Boolean(res.has_more));
+    return (res.items || []).map((item: TreeNodeItem) => ({
+      id: item.id,
+      name: item.name,
+      description: item.metadata?.['description'] ?? null,
+      parent_id: item.parent_id ?? null,
+      status: item.metadata?.['status'] ?? 'ACTIVE',
+      assigned_tables_count: item.metadata?.['assigned_tables_count'] ?? 0,
+      children_count: item.metadata?.['subcategories_count'] ?? item.child_count,
+      has_children: item.has_children,
+      child_count: item.child_count,
+      tables: [],
+      databases: [],
+      children: [],
+    }));
+  }
+
+  /**
+   * Lazy-loads child categories or assigned items for a category node.
+   */
+  async getCategoryTreeChildren(
+    parentId: string,
+    nodeType: 'category' | 'items' = 'category',
+    cursor?: string,
+    limit?: number
+  ): Promise<PaginatedTreeResponse> {
+    let params = new HttpParams()
+      .set('parent_id', parentId)
+      .set('node_type', nodeType);
+    if (cursor) params = params.set('cursor', cursor);
+    if (limit !== undefined) params = params.set('limit', String(limit));
+    return firstValueFrom(this.http.get<PaginatedTreeResponse>('/api/v1/categories/tree', { params }));
   }
 
   async loadCategoryTree(): Promise<CategoryTreeNode[]> {

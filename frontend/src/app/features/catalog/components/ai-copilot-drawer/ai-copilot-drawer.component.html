@@ -81,6 +81,16 @@
               }
             </button>
           }
+
+          <a
+            routerLink="/ai/knowledge-base"
+            class="btn-kb-link"
+            (click)="close()"
+            title="مدیریت اسناد پروژه و پایگاه دانش"
+          >
+            <i class="pi pi-book"></i>
+            <span>پایگاه دانش و اسناد پروژه</span>
+          </a>
         </div>
 
         @if (indexSummary(); as summary) {
@@ -147,23 +157,38 @@
 
                   @if (msg.sources && msg.sources.length > 0) {
                     <div class="message-sources">
-                      <div class="sources-label">جداول مرتبط:</div>
+                      <div class="sources-label">منابع مرتبط:</div>
                       <div class="sources-chips">
-                        @for (src of msg.sources; track src.table_id) {
-                          <button
-                            type="button"
-                            class="source-chip"
-                            (click)="onSourceClick(src)"
-                            [title]="'مشاهده شناسنامه جدول ' + src.table_name"
-                          >
-                            <i class="pi pi-table"></i>
-                            <span class="source-path mono-font">
-                              {{ src.database_name }}.{{ src.schema_name }}.{{ src.table_name }}
+                        @for (src of msg.sources; track $index) {
+                          @if (isDocumentSource(src)) {
+                            <span
+                              class="source-chip source-chip-document"
+                              [title]="src.document_title"
+                            >
+                              <i class="pi pi-file-pdf"></i>
+                              <span class="source-path mono-font">
+                                {{ src.filename }}@if (src.page_number) { (صفحه {{ src.page_number }})}
+                              </span>
+                              <span class="source-score">
+                                {{ formatRelevancePercent(src.relevance_score) }}%
+                              </span>
                             </span>
-                            <span class="source-score">
-                              {{ formatRelevancePercent(src.relevance_score) }}%
-                            </span>
-                          </button>
+                          } @else {
+                            <button
+                              type="button"
+                              class="source-chip source-chip-table"
+                              (click)="onSourceClick(src)"
+                              [title]="'مشاهده شناسنامه جدول ' + src.table_name"
+                            >
+                              <i class="pi pi-table"></i>
+                              <span class="source-path mono-font">
+                                {{ src.database_name }}.{{ src.schema_name }}.{{ src.table_name }}
+                              </span>
+                              <span class="source-score">
+                                {{ formatRelevancePercent(src.relevance_score) }}%
+                              </span>
+                            </button>
+                          }
                         }
                       </div>
                     </div>

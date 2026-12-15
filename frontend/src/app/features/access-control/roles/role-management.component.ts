@@ -9,6 +9,8 @@ import {
 
 import { FormsModule } from "@angular/forms";
 import { RouterModule } from "@angular/router";
+import { of } from "rxjs";
+import { finalize, switchMap } from "rxjs/operators";
 import { HasPermissionDirective } from "../../../core/directives/has-permission.directive";
 import { RoleManagementService } from "../services/role-management.service";
 import {
@@ -41,6 +43,7 @@ export class RoleManagementComponent implements OnInit {
 
   // Roles list state
   rawRoles = signal<RoleItem[]>([]);
+  totalRoles = signal<number>(0);
   currentPage = signal<number>(1);
   pageSize = signal<number>(5);
   availablePageSizes = [5, 10, 20, 50];
@@ -98,25 +101,23 @@ export class RoleManagementComponent implements OnInit {
   });
 
   paginatedRoles = computed<RoleItem[]>(() => {
-    const all = this.filteredRoles();
-    const start = (this.currentPage() - 1) * this.pageSize();
-    return all.slice(start, start + this.pageSize());
+    return this.filteredRoles();
   });
 
   totalPages = computed<number>(() => {
-    const count = this.filteredRoles().length;
+    const count = this.totalRoles();
     return Math.max(1, Math.ceil(count / this.pageSize()));
   });
 
   pageDisplayStart = computed<number>(() => {
-    if (this.filteredRoles().length === 0) return 0;
+    if (this.totalRoles() === 0) return 0;
     return (this.currentPage() - 1) * this.pageSize() + 1;
   });
 
   pageDisplayEnd = computed<number>(() => {
     return Math.min(
       this.currentPage() * this.pageSize(),
-      this.filteredRoles().length,
+      this.totalRoles(),
     );
   });
 
@@ -158,26 +159,36 @@ export class RoleManagementComponent implements OnInit {
     this.isLoading.set(true);
     this.errorMessage.set(null);
 
-    this.roleService.getAllRolesList().subscribe({
-      next: (roles) => {
-        this.isLoading.set(false);
-        this.rawRoles.set(roles);
+    const search = this.searchTerm().trim();
+    this.roleService
+      .getRoles({
+        page: this.currentPage(),
+        page_size: this.pageSize(),
+        ...(search ? { search } : {}),
+      })
+      .subscribe({
+        next: (resp) => {
+          this.isLoading.set(false);
+          const roles = Array.isArray(resp) ? resp : resp.items || [];
+          const total = Array.isArray(resp) ? roles.length : resp.total ?? roles.length;
+          this.rawRoles.set(roles);
+          this.totalRoles.set(total);
 
-        const current = this.selectedRole();
-        if (current) {
-          const fresh = roles.find((r) => r.id === current.id);
-          if (fresh) {
-            this.selectRole(fresh);
+          const current = this.selectedRole();
+          if (current) {
+            const fresh = roles.find((r) => r.id === current.id);
+            if (fresh) {
+              this.selectRole(fresh);
+            }
+          } else if (roles.length > 0 && !this.isCreateMode()) {
+            this.selectRole(roles[0]);
           }
-        } else if (roles.length > 0 && !this.isCreateMode()) {
-          this.selectRole(roles[0]);
-        }
-      },
-      error: (err) => {
-        this.isLoading.set(false);
-        this.showError(err?.error?.detail || "خطا در فراخوانی لیست نقش‌ها.");
-      },
-    });
+        },
+        error: (err) => {
+          this.isLoading.set(false);
+          this.showError(err?.error?.detail || "خطا در فراخوانی لیست نقش‌ها.");
+        },
+      });
   }
 
   loadPermissionsRegistry(): void {
@@ -264,17 +275,20 @@ export class RoleManagementComponent implements OnInit {
 
   onFilterChanged(): void {
     this.currentPage.set(1);
+    this.loadRoles();
   }
 
   goToPage(p: number): void {
     if (p >= 1 && p <= this.totalPages()) {
       this.currentPage.set(p);
+      this.loadRoles();
     }
   }
 
   changePageSize(newSize: number): void {
     this.pageSize.set(newSize);
     this.currentPage.set(1);
+    this.loadRoles();
   }
 
   switchSubTab(tab: "permissions" | "users"): void {
@@ -328,36 +342,29 @@ export class RoleManagementComponent implements OnInit {
         description: persianName,
       };
 
-      this.roleService.createRole(createDto).subscribe({
-        next: (created) => {
-          this.roleService
-            .updateRolePermissions(created.id, permissionPayload)
-            .subscribe({
-              next: () => {
-                this.isSaving.set(false);
-                this.isEditMode.set(false);
-                this.showSuccess(
-                  `نقش سازمانی «${persianName}» با موفقیت ثبت شد.`,
-                );
-                this.loadRoles();
-                this.selectRole(created);
-              },
-              error: () => {
-                this.isSaving.set(false);
-                this.isEditMode.set(false);
-                this.showSuccess(
-                  `نقش ثبت شد، اما در ذخیره مجوزها خطایی رخ داد.`,
-                );
-                this.loadRoles();
-                this.selectRole(created);
-              },
-            });
-        },
-        error: (err) => {
-          this.isSaving.set(false);
-          this.showError(err?.error?.detail || "خطا در ثبت نقش جدید.");
-        },
-      });
+      this.roleService
+        .createRole(createDto)
+        .pipe(
+          switchMap((created) =>
+            this.roleService
+              .updateRolePermissions(created.id, permissionPayload)
+              .pipe(switchMap(() => of(created))),
+          ),
+          finalize(() => this.isSaving.set(false)),
+        )
+        .subscribe({
+          next: (created) => {
+            this.isEditMode.set(false);
+            this.showSuccess(
+              `نقش سازمانی «${persianName}» با موفقیت ثبت شد.`,
+            );
+            this.loadRoles();
+            this.selectRole(created);
+          },
+          error: (err) => {
+            this.showError(err?.error?.detail || "خطا در ثبت نقش جدید.");
+          },
+        });
     } else {
       const role = this.selectedRole();
       if (!role) {
@@ -370,34 +377,28 @@ export class RoleManagementComponent implements OnInit {
         description: persianName,
       };
 
-      this.roleService.updateRole(role.id, updateDto).subscribe({
-        next: (updated) => {
-          this.roleService
-            .updateRolePermissions(updated.id, permissionPayload)
-            .subscribe({
-              next: () => {
-                this.isSaving.set(false);
-                this.isEditMode.set(false);
-                this.showSuccess(
-                  `اطلاعات و مجوزهای نقش «${persianName}» با موفقیت به‌روزرسانی شد.`,
-                );
-                this.loadRoles();
-              },
-              error: () => {
-                this.isSaving.set(false);
-                this.isEditMode.set(false);
-                this.showError(
-                  "اطلاعات نقش ذخیره شد اما در ذخیره مجوزها خطایی رخ داد.",
-                );
-                this.loadRoles();
-              },
-            });
-        },
-        error: (err) => {
-          this.isSaving.set(false);
-          this.showError(err?.error?.detail || "خطا در ویرایش اطلاعات نقش.");
-        },
-      });
+      this.roleService
+        .updateRole(role.id, updateDto)
+        .pipe(
+          switchMap((updated) =>
+            this.roleService
+              .updateRolePermissions(updated.id, permissionPayload)
+              .pipe(switchMap(() => of(updated))),
+          ),
+          finalize(() => this.isSaving.set(false)),
+        )
+        .subscribe({
+          next: () => {
+            this.isEditMode.set(false);
+            this.showSuccess(
+              `اطلاعات و مجوزهای نقش «${persianName}» با موفقیت به‌روزرسانی شد.`,
+            );
+            this.loadRoles();
+          },
+          error: (err) => {
+            this.showError(err?.error?.detail || "خطا در ویرایش اطلاعات نقش.");
+          },
+        });
     }
   }
 

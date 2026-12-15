@@ -1,0 +1,3746 @@
+=== FILE: D:\datacatalog\frontend\src\app\app.config.ts ===
+import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
+import { provideRouter } from '@angular/router';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { provideAnimationsAsync } from '@angular/platform-browser/animations/async';
+import { providePrimeNG } from 'primeng/config';
+import Aura from '@primeng/themes/aura';
+
+import { routes } from './app.routes';
+import { authInterceptor } from './core/auth/auth.interceptor';
+
+export const appConfig: ApplicationConfig = {
+  providers: [
+    provideBrowserGlobalErrorListeners(),
+    provideRouter(routes),
+    provideHttpClient(withInterceptors([authInterceptor])),
+    provideAnimationsAsync(),
+    providePrimeNG({
+      theme: {
+        preset: Aura,
+        options: {
+          darkModeSelector: false,
+        },
+      },
+      ripple: true,
+    }),
+  ],
+};
+
+
+=== FILE: D:\datacatalog\frontend\src\app\app.routes.ts ===
+import { Routes } from '@angular/router';
+import { CatalogExplorerComponent } from './features/catalog/catalog-explorer.component';
+import { ConnectionListComponent } from './features/connections/connection-list.component';
+import { TaxonomyManagementComponent } from './features/taxonomy/taxonomy-management.component';
+import { VersionDiffComponent } from './features/versioning/version-diff.component';
+import { AuditLogViewerComponent } from './features/audit/audit-log-viewer.component';
+import { ExecutiveDashboardComponent } from './features/reports/executive-dashboard.component';
+import { LoginComponent } from './features/auth/login.component';
+import { authGuard } from './core/guards/auth.guard';
+import { permissionGuard } from './core/guards/permission.guard';
+import { UserManagementComponent } from './features/access-control/users/user-management.component';
+import { RoleManagementComponent } from './features/access-control/roles/role-management.component';
+import { DbUserMonitorComponent } from './features/access-control/db-users/db-user-monitor.component';
+import { ScheduleManagementComponent } from './features/schedules/schedule-management.component';
+import { SyncMonitorComponent } from './features/sync-monitor/sync-monitor.component';
+import { KnowledgeBaseComponent } from './features/catalog/components/knowledge-base/knowledge-base.component';
+
+export const routes: Routes = [
+  {
+    path: '',
+    pathMatch: 'full',
+    redirectTo: 'catalog',
+  },
+  {
+    path: 'login',
+    component: LoginComponent,
+    title: 'ورود به سامانه کاتالوگ داده',
+  },
+  {
+    path: 'catalog',
+    component: CatalogExplorerComponent,
+    canActivate: [authGuard],
+    title: 'کاوشگر کاتالوگ و درختواره داده - سامانه داده',
+  },
+  {
+    path: 'ai/knowledge-base',
+    component: KnowledgeBaseComponent,
+    canActivate: [authGuard],
+    title: 'پایگاه دانش و اسناد پروژه - سامانه داده',
+  },
+  {
+    path: 'connections',
+    component: ConnectionListComponent,
+    canActivate: [authGuard],
+    title: 'مدیریت اتصالات و زمانبندی بروزرسانی - سامانه داده',
+  },
+  {
+    path: 'schedules',
+    component: ScheduleManagementComponent,
+    canActivate: [authGuard],
+    title: 'زمان‌بندی بروزرسانی کاتالوگ داده (Sync Schedules)',
+  },
+  {
+    path: 'sync-monitor',
+    component: SyncMonitorComponent,
+    canActivate: [authGuard, permissionGuard('MANAGE_SCHEDULES')],
+    title: 'پایش همگام‌سازی متادیتا - سامانه داده',
+  },
+  {
+    path: 'taxonomy',
+    component: TaxonomyManagementComponent,
+    canActivate: [authGuard],
+    title: 'مدیریت دسته‌بندی‌های موضوعی - سامانه داده',
+  },
+  {
+    path: 'versions',
+    component: VersionDiffComponent,
+    canActivate: [authGuard],
+    title: 'مقایسه نسخه‌ها و تغییرات اسکیما - سامانه داده',
+  },
+  {
+    path: 'diff',
+    redirectTo: 'versions',
+    pathMatch: 'full',
+  },
+  {
+    path: 'version-diff',
+    redirectTo: 'versions',
+    pathMatch: 'full',
+  },
+  {
+    path: 'admin/users',
+    component: UserManagementComponent,
+    canActivate: [authGuard, permissionGuard('MANAGE_USERS')],
+    title: 'مدیریت کاربران و سطوح دسترسی (User Management)',
+  },
+  {
+    path: 'admin/groups',
+    redirectTo: 'admin/roles',
+    pathMatch: 'full',
+  },
+  {
+    path: 'admin/roles',
+    component: RoleManagementComponent,
+    canActivate: [authGuard, permissionGuard('MANAGE_ROLES')],
+    title: 'مدیریت نقش‌ها و مجوزها (Role Management)',
+  },
+  {
+    path: 'admin/db-users',
+    component: DbUserMonitorComponent,
+    canActivate: [authGuard, permissionGuard('MANAGE_DB_USERS')],
+    title: 'پایش و مدیریت کاربران پایگاه‌های داده (Database Users)',
+  },
+  {
+    path: 'admin/iam',
+    redirectTo: 'admin/users',
+    pathMatch: 'full',
+  },
+  {
+    path: 'audit',
+    component: AuditLogViewerComponent,
+    canActivate: [authGuard],
+    title: 'لاگ‌های ممیزی و امنیت (Audit Logs)',
+  },
+  {
+    path: 'audit-logs',
+    redirectTo: 'audit',
+    pathMatch: 'full',
+  },
+  {
+    path: 'reports',
+    component: ExecutiveDashboardComponent,
+    canActivate: [authGuard],
+    title: 'داشبورد گزارشات مدیریتی - سامانه داده',
+  },
+  {
+    path: 'dashboard',
+    redirectTo: 'reports',
+    pathMatch: 'full',
+  },
+  {
+    path: '**',
+    redirectTo: 'catalog',
+  },
+];
+
+
+=== FILE: D:\datacatalog\frontend\src\app\app.component.ts ===
+import {
+  Component,
+  ChangeDetectionStrategy,
+  inject,
+  signal,
+  ElementRef,
+  HostListener,
+  viewChild,
+} from "@angular/core";
+
+import {
+  RouterOutlet,
+  RouterLink,
+  RouterLinkActive,
+  Router,
+} from "@angular/router";
+import { ScrollingModule } from "@angular/cdk/scrolling";
+import { AuthService } from "./core/auth/auth.service";
+import { RbacService } from "./core/auth/rbac.service";
+import { HasPermissionDirective } from "./core/directives/has-permission.directive";
+import { CatalogStore } from "./features/catalog/stores/catalog.store";
+
+@Component({
+  selector: "app-root",
+  standalone: true,
+  imports: [
+    RouterOutlet,
+    RouterLink,
+    RouterLinkActive,
+    ScrollingModule,
+    HasPermissionDirective,
+  ],
+  templateUrl: "./app.component.html",
+  styleUrl: "./app.component.css",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class AppComponent {
+  readonly authService = inject(AuthService);
+  readonly rbacService = inject(RbacService);
+  private readonly router = inject(Router);
+  private readonly catalogStore = inject(CatalogStore);
+
+  readonly title = signal<string>("Enterprise Data Catalog");
+  readonly persianTitle = signal<string>("سامانه جامع کاتالوگ داده سازمانی");
+  readonly isSidebarOpen = signal<boolean>(true);
+  readonly currentVersion = signal<string>("1.0.0");
+
+  readonly isRoleDropdownOpen = signal<boolean>(false);
+  readonly isSwitchingRole = signal<boolean>(false);
+
+  readonly globalSearchInputRef =
+    viewChild<ElementRef<HTMLInputElement>>("globalSearchInput");
+  readonly globalSearchQuery = signal<string>("");
+
+  @HostListener("window:keydown", ["$event"])
+  handleGlobalShortcut(event: KeyboardEvent): void {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      this.focusGlobalSearch();
+    }
+  }
+
+  focusGlobalSearch(): void {
+    const globalSearchInputRef = this.globalSearchInputRef();
+    if (globalSearchInputRef?.nativeElement) {
+      globalSearchInputRef.nativeElement.focus();
+      globalSearchInputRef.nativeElement.select();
+    }
+  }
+
+  onGlobalSearchInput(event: Event): void {
+    const target = event.target as HTMLInputElement;
+    this.globalSearchQuery.set(target ? target.value : "");
+  }
+
+  executeGlobalSearch(): void {
+    const query = this.globalSearchQuery().trim();
+    this.router.navigate(["/catalog"], {
+      queryParams: query ? { q: query } : {},
+    });
+  }
+
+  toggleSidebar(): void {
+    this.isSidebarOpen.update((open) => !open);
+  }
+
+  toggleRoleDropdown(): void {
+    this.isRoleDropdownOpen.update((open) => !open);
+  }
+
+  switchRole(roleType: "admin" | "steward" | "analyst"): void {
+    const creds = {
+      admin: { username: "admin", password: "Admin#2026" },
+      steward: { username: "steward", password: "Steward#2026" },
+      analyst: { username: "analyst", password: "Analyst#2026" },
+    }[roleType];
+
+    this.isSwitchingRole.set(true);
+    this.isRoleDropdownOpen.set(false);
+
+    this.authService
+      .login({ username_or_email: creds.username, password: creds.password })
+      .subscribe({
+        next: () => {
+          this.isSwitchingRole.set(false);
+          // Refresh catalog store to immediately reflect RBAC filter
+          this.catalogStore.search("", true).catch(() => {});
+          // Reload current active route so Trees, Connections, IAM, Audit Logs, and Reports refresh immediately
+          const currentUrl = this.router.url;
+          this.router
+            .navigateByUrl("/", { skipLocationChange: true })
+            .then(() => {
+              this.router.navigateByUrl(currentUrl);
+            });
+        },
+        error: () => {
+          this.isSwitchingRole.set(false);
+        },
+      });
+  }
+
+  logout(): void {
+    this.authService.logout();
+    this.router.navigate(["/login"]);
+  }
+}
+
+// Alias for compatibility
+export { AppComponent as App };
+
+
+=== FILE: D:\datacatalog\frontend\src\app\app.component.html ===
+<div class="app-layout">
+  <!-- Top Header Bar -->
+  @if (authService.isAuthenticated()) {
+    <header class="app-header">
+      <div class="header-right">
+        <button class="toggle-btn" (click)="toggleSidebar()" aria-label="تغییر وضعیت نوار ناوبری">
+          ☰
+        </button>
+
+        <div class="brand-group">
+          <div class="brand-icon">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+              <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+              <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
+              <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
+            </svg>
+          </div>
+          <span class="brand-title">{{ persianTitle() }}</span>
+        </div>
+      </div>
+
+      <!-- Top Global Search Bar with Ctrl+K shortcut -->
+      <div class="header-search-container" role="search">
+        <div class="header-search-box">
+          <span class="header-search-icon">🔍</span>
+          <input
+            #globalSearchInput
+            type="text"
+            class="header-search-input"
+            data-testid="top-global-search-input"
+            placeholder="جستجوی سریع در کاتالوگ متادیتا..."
+            [value]="globalSearchQuery()"
+            (input)="onGlobalSearchInput($event)"
+            (keydown.enter)="executeGlobalSearch()"
+            aria-label="جستجوی سراسری متادیتا"
+          />
+          <kbd class="kbd-shortcut" (click)="focusGlobalSearch()" title="کلید میانبر جستجو (Ctrl+K)">Ctrl+K</kbd>
+        </div>
+      </div>
+
+      <!-- Header Left Actions (Live Role Switcher & User Profile) -->
+      <div class="header-left">
+        <!-- Live Role Switcher Dropdown -->
+        <div class="role-switcher-container">
+          <button
+            type="button"
+            class="role-switcher-btn"
+            (click)="toggleRoleDropdown()"
+            [disabled]="isSwitchingRole()"
+          >
+            <span class="role-indicator-dot"></span>
+            <span class="role-label">
+              @if (isSwitchingRole()) {
+                <span>در حال تغییر نقش...</span>
+              } @else {
+                <span>کاربر جاری: <strong class="mono-font">{{ authService.currentUser()?.username || 'ناشناس' }}</strong></span>
+              }
+            </span>
+            <span class="role-badge">
+              @if (authService.currentUser()?.is_superadmin) {
+                مدیر ارشد
+              } @else if (authService.currentUser()?.roles?.includes('DataSteward')) {
+                راهبر داده
+              } @else {
+                تحلیلگر داده
+              }
+            </span>
+            <span class="arrow-down">▼</span>
+          </button>
+
+          @if (isRoleDropdownOpen()) {
+            <div class="role-dropdown-menu" (click)="$event.stopPropagation()">
+              <div class="dropdown-header">تغییر زنده نقش و بازبینی ماتریس RBAC:</div>
+
+              <button
+                class="role-option"
+                [class.active]="authService.currentUser()?.username === 'admin'"
+                (click)="switchRole('admin')"
+              >
+                <div class="role-tag tag-admin">SuperAdmin</div>
+                <div class="role-info">
+                  <strong>مدیر ارشد سامانه (admin)</strong>
+                  <small>دسترسی نامحدود به تمامی جداول، ویرایش و لاگ</small>
+                </div>
+              </button>
+
+              <button
+                class="role-option"
+                [class.active]="authService.currentUser()?.username === 'steward'"
+                (click)="switchRole('steward')"
+              >
+                <div class="role-tag tag-steward">Data Steward</div>
+                <div class="role-info">
+                  <strong>راهبر داده (steward)</strong>
+                  <small>ویرایش توضیحات و مدیریت دسته‌بندی‌ها</small>
+                </div>
+              </button>
+
+              <button
+                class="role-option"
+                [class.active]="authService.currentUser()?.username === 'analyst'"
+                (click)="switchRole('analyst')"
+              >
+                <div class="role-tag tag-analyst">Data Analyst</div>
+                <div class="role-info">
+                  <strong>تحلیلگر داده (analyst - فقط خواندنی)</strong>
+                  <small>عدم نمایش جداول محرمانه حقوق (DENY) و عدم امکان ویرایش</small>
+                </div>
+              </button>
+            </div>
+          }
+        </div>
+
+        <!-- Auth Action -->
+        @if (authService.isAuthenticated()) {
+          <button class="btn btn-secondary btn-sm" (click)="logout()">خروج</button>
+        } @else {
+          <a class="btn btn-primary btn-sm" routerLink="/login">ورود</a>
+        }
+
+        <span class="version-badge mono-font">v{{ currentVersion() }}</span>
+      </div>
+    </header>
+  }
+
+  <!-- Application Body: Sidebar + Main Router Outlet -->
+  <div class="app-body" [class.unauthenticated]="!authService.isAuthenticated()">
+    @if (authService.isAuthenticated()) {
+      <aside class="app-sidebar" [class.collapsed]="!isSidebarOpen()">
+        <nav class="nav-menu">
+          <!-- Section 1: کاوش و مستندسازی -->
+          <div class="nav-section">
+            <div class="nav-section-title">کاوش و مستندسازی</div>
+            <a class="nav-item" routerLink="/catalog" routerLinkActive="active" id="nav-catalog">
+              <span class="nav-icon">📊</span>
+              <span class="nav-text">کاوشگر کاتالوگ</span>
+            </a>
+            <a class="nav-item" routerLink="/versions" routerLinkActive="active" id="nav-diff">
+              <span class="nav-icon">🔄</span>
+              <span class="nav-text">مقایسه نسخه‌ها</span>
+            </a>
+          </div>
+
+          <div class="nav-divider"></div>
+
+          <!-- Section 2: مدیریت منابع -->
+          <div class="nav-section">
+            <div class="nav-section-title">مدیریت منابع</div>
+            <a
+              class="nav-item"
+              routerLink="/connections"
+              routerLinkActive="active"
+              id="nav-connections"
+              *hasPermission="'MANAGE_CONNECTIONS'"
+            >
+              <span class="nav-icon">🔌</span>
+              <span class="nav-text">پایگاه‌های داده</span>
+            </a>
+            <a
+              class="nav-item"
+              routerLink="/taxonomy"
+              routerLinkActive="active"
+              id="nav-taxonomy"
+              *hasPermission="'MANAGE_CATEGORIES'"
+            >
+              <span class="nav-icon">📁</span>
+              <span class="nav-text">دسته‌بندی موضوعات</span>
+            </a>
+            <a
+              class="nav-item"
+              routerLink="/schedules"
+              routerLinkActive="active"
+              id="nav-schedules"
+              *hasPermission="'MANAGE_SCHEDULES'"
+            >
+              <span class="nav-icon">⏱️</span>
+              <span class="nav-text">زمان‌بندی بروزرسانی</span>
+            </a>
+            <a
+              class="nav-item"
+              routerLink="/sync-monitor"
+              routerLinkActive="active"
+              id="nav-sync-monitor"
+              *hasPermission="'MANAGE_SCHEDULES'"
+            >
+              <span class="nav-icon">📡</span>
+              <span class="nav-text">پایش همگامسازی</span>
+            </a>
+          </div>
+
+          <div class="nav-divider"></div>
+
+          <!-- Section 3: کنترل دسترسی -->
+          <div class="nav-section">
+            <div class="nav-section-title">کنترل دسترسی</div>
+            <a
+              class="nav-item"
+              routerLink="/admin/users"
+              routerLinkActive="active"
+              id="nav-users"
+              *hasPermission="'MANAGE_USERS'"
+            >
+              <span class="nav-icon">👥</span>
+              <span class="nav-text">مدیریت کاربران</span>
+            </a>
+            <a
+              class="nav-item"
+              routerLink="/admin/roles"
+              routerLinkActive="active"
+              id="nav-roles"
+              *hasPermission="'MANAGE_ROLES'"
+            >
+              <span class="nav-icon">🛡️</span>
+              <span class="nav-text">مدیریت نقش‌ها</span>
+            </a>
+            <a
+              class="nav-item"
+              routerLink="/admin/db-users"
+              routerLinkActive="active"
+              id="nav-db-users"
+              *hasPermission="'MANAGE_DB_USERS'"
+            >
+              <span class="nav-icon">🗄️</span>
+              <span class="nav-text">پایش کاربران دیتابیس</span>
+            </a>
+          </div>
+
+          <div class="nav-divider"></div>
+
+          <!-- Section 4: گزارش‌گیری و ممیزی -->
+          <div class="nav-section">
+            <div class="nav-section-title">گزارش‌گیری و ممیزی</div>
+            <a
+              class="nav-item"
+              routerLink="/reports"
+              routerLinkActive="active"
+              id="nav-reports"
+              *hasPermission="'EXPORT_REPORTS'"
+            >
+              <span class="nav-icon">📈</span>
+              <span class="nav-text">گزارش‌گیری کاتالوگ</span>
+            </a>
+            <a
+              class="nav-item"
+              routerLink="/audit-logs"
+              routerLinkActive="active"
+              id="nav-audit"
+              *hasPermission="'VIEW_AUDIT_LOGS'"
+            >
+              <span class="nav-icon">📜</span>
+              <span class="nav-text">لاگ‌های ممیزی</span>
+            </a>
+          </div>
+        </nav>
+
+        <!-- Sidebar Footer Status -->
+        <div class="sidebar-footer">
+          <div class="security-chip">
+            <span class="shield-icon">🔒</span>
+            <span>حفاظت شده با PostgreSQL 16 & AES-256</span>
+          </div>
+        </div>
+      </aside>
+    }
+
+    <!-- Main Viewport Content -->
+    <main class="app-content">
+      <router-outlet></router-outlet>
+    </main>
+  </div>
+</div>
+
+
+=== FILE: D:\datacatalog\frontend\src\app\core\auth\auth.interceptor.spec.ts ===
+import { TestBed } from '@angular/core/testing';
+import { HttpClient, HttpErrorResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Router } from '@angular/router';
+import { authInterceptor } from './auth.interceptor';
+import { AuthService } from './auth.service';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
+
+describe('authInterceptor', () => {
+  let httpClient: HttpClient;
+  let httpTestingController: HttpTestingController;
+  let authServiceSpy: { getToken: ReturnType<typeof vi.fn>; isTokenExpired: ReturnType<typeof vi.fn>; logout: ReturnType<typeof vi.fn> };
+  let routerSpy: { navigate: ReturnType<typeof vi.fn> };
+
+  beforeEach(() => {
+    authServiceSpy = {
+      getToken: vi.fn(),
+      isTokenExpired: vi.fn(),
+      logout: vi.fn(),
+    };
+    routerSpy = {
+      navigate: vi.fn().mockResolvedValue(true),
+    };
+
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([authInterceptor])),
+        provideHttpClientTesting(),
+        { provide: AuthService, useValue: authServiceSpy },
+        { provide: Router, useValue: routerSpy },
+      ],
+    });
+
+    httpClient = TestBed.inject(HttpClient);
+    httpTestingController = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    httpTestingController.verify();
+  });
+
+  it('should add Bearer token to request when valid token exists', () => {
+    authServiceSpy.getToken.mockReturnValue('valid-token-123');
+    authServiceSpy.isTokenExpired.mockReturnValue(false);
+
+    httpClient.get('/api/v1/test').subscribe();
+
+    const req = httpTestingController.expectOne('/api/v1/test');
+    expect(req.request.headers.get('Authorization')).toBe('Bearer valid-token-123');
+    req.flush({});
+  });
+
+  it('should logout and redirect to /login on 401 Unauthorized', () => {
+    authServiceSpy.getToken.mockReturnValue(null);
+
+    httpClient.get('/api/v1/test').subscribe({
+      next: () => expect.fail('should have failed with 401'),
+      error: (error: HttpErrorResponse) => {
+        expect(error.status).toBe(401);
+      },
+    });
+
+    const req = httpTestingController.expectOne('/api/v1/test');
+    req.flush('Unauthorized', { status: 401, statusText: 'Unauthorized' });
+
+    expect(authServiceSpy.logout).toHaveBeenCalledTimes(1);
+    expect(routerSpy.navigate).toHaveBeenCalledWith(['/login']);
+  });
+
+  it('should NOT logout and NOT redirect to /login on 403 Forbidden, but propagate error', () => {
+    authServiceSpy.getToken.mockReturnValue('valid-token');
+    authServiceSpy.isTokenExpired.mockReturnValue(false);
+
+    let errorReceived: any = null;
+    httpClient.get('/api/v1/protected').subscribe({
+      next: () => expect.fail('should have failed with 403'),
+      error: (error) => {
+        errorReceived = error;
+      },
+    });
+
+    const req = httpTestingController.expectOne('/api/v1/protected');
+    req.flush('Forbidden', { status: 403, statusText: 'Forbidden' });
+
+    expect(authServiceSpy.logout).not.toHaveBeenCalled();
+    expect(routerSpy.navigate).not.toHaveBeenCalled();
+    expect(errorReceived).not.toBeNull();
+    expect(errorReceived.status).toBe(403);
+  });
+});
+
+
+=== FILE: D:\datacatalog\frontend\src\app\core\auth\auth.interceptor.ts ===
+import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
+import { inject } from '@angular/core';
+import { Router } from '@angular/router';
+import { catchError, throwError } from 'rxjs';
+import { AuthService } from './auth.service';
+
+export const authInterceptor: HttpInterceptorFn = (req, next) => {
+  const authService = inject(AuthService);
+  const router = inject(Router);
+  const token = authService.getToken();
+
+  let authReq = req;
+  if (token && !authService.isTokenExpired(token)) {
+    authReq = req.clone({
+      setHeaders: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+  }
+
+  return next(authReq).pipe(
+    catchError((error: HttpErrorResponse) => {
+      if (error.status === 401) {
+        authService.logout();
+        try {
+          router.navigate(['/login'])?.catch?.(() => {});
+        } catch {
+          // ignore navigation errors in unit test environments without configured routes
+        }
+      }
+      return throwError(() => error);
+    })
+  );
+};
+
+
+=== FILE: D:\datacatalog\frontend\src\app\core\auth\auth.service.spec.ts ===
+import { TestBed } from '@angular/core/testing';
+import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { AuthService, UserContext, AuthResponse, AUTH_STORAGE, AUTH_STORAGE_KEY } from './auth.service';
+import { authInterceptor } from './auth.interceptor';
+
+function createMockJwt(payload: Record<string, unknown>): string {
+  const header = { alg: 'HS256', typ: 'JWT' };
+  const base64Url = (obj: unknown) => {
+    const json = JSON.stringify(obj);
+    return btoa(json)
+      .replace(/=/g, '')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_');
+  };
+  return `${base64Url(header)}.${base64Url(payload)}.mock_signature`;
+}
+
+describe('AuthService & authInterceptor (T010)', () => {
+  let authService: AuthService;
+  let httpClient: HttpClient;
+  let httpTesting: HttpTestingController;
+  let storage: Storage;
+
+  const validClaims = {
+    sub: '11111111-1111-1111-1111-111111111111',
+    username: 'test_admin',
+    email: 'admin@datacatalog.enterprise.com',
+    roles: ['SUPERADMIN', 'DATA_STEWARD'],
+    is_superadmin: true,
+    iat: Math.floor(Date.now() / 1000) - 60,
+    exp: Math.floor(Date.now() / 1000) + 3600, // Valid for 1 hour
+  };
+
+  const expiredClaims = {
+    sub: '22222222-2222-2222-2222-222222222222',
+    username: 'expired_user',
+    email: 'expired@datacatalog.enterprise.com',
+    roles: ['CATALOG_VIEWER'],
+    is_superadmin: false,
+    iat: Math.floor(Date.now() / 1000) - 7200,
+    exp: Math.floor(Date.now() / 1000) - 3600, // Expired 1 hour ago
+  };
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        AuthService,
+        provideHttpClient(withInterceptors([authInterceptor])),
+        provideHttpClientTesting(),
+      ],
+    });
+
+    storage = TestBed.inject(AUTH_STORAGE);
+    storage.clear();
+
+    authService = TestBed.inject(AuthService);
+    httpClient = TestBed.inject(HttpClient);
+    httpTesting = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    httpTesting.verify();
+    storage.clear();
+  });
+
+  describe('AuthService - Reactive Signals & Token Management', () => {
+    it('should initialize with null token, null currentUser, and unauthenticated state when storage is empty', () => {
+      expect(authService.token()).toBeNull();
+      expect(authService.currentUser()).toBeNull();
+      expect(authService.isAuthenticated()).toBe(false);
+    });
+
+    it('should store token, decode claims, and update reactive signals on setToken()', () => {
+      const token = createMockJwt(validClaims);
+      authService.setToken(token);
+
+      expect(authService.token()).toBe(token);
+      expect(authService.isAuthenticated()).toBe(true);
+
+      const user: UserContext | null = authService.currentUser();
+      expect(user).not.toBeNull();
+      expect(user?.id).toBe(validClaims.sub);
+      expect(user?.username).toBe(validClaims.username);
+      expect(user?.email).toBe(validClaims.email);
+      expect(user?.roles).toEqual(['SUPERADMIN', 'DATA_STEWARD']);
+      expect(user?.is_superadmin).toBe(true);
+      expect(storage.getItem(AUTH_STORAGE_KEY)).toBe(token);
+    });
+
+    it('should detect expired tokens correctly via isTokenExpired()', () => {
+      const validToken = createMockJwt(validClaims);
+      const expiredToken = createMockJwt(expiredClaims);
+
+      expect(authService.isTokenExpired(validToken)).toBe(false);
+      expect(authService.isTokenExpired(expiredToken)).toBe(true);
+      expect(authService.isTokenExpired(null)).toBe(true);
+    });
+
+    it('should clear reactive signals and remove token from storage on logout()', () => {
+      const token = createMockJwt(validClaims);
+      authService.setToken(token);
+      expect(authService.isAuthenticated()).toBe(true);
+
+      authService.logout();
+
+      expect(authService.token()).toBeNull();
+      expect(authService.currentUser()).toBeNull();
+      expect(authService.isAuthenticated()).toBe(false);
+      expect(storage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+    });
+
+    it('should restore unexpired token and user signals from storage on initial load', () => {
+      const token = createMockJwt(validClaims);
+      storage.setItem(AUTH_STORAGE_KEY, token);
+
+      const freshService = TestBed.runInInjectionContext(() => new AuthService());
+      expect(freshService.token()).toBe(token);
+      expect(freshService.currentUser()?.username).toBe('test_admin');
+      expect(freshService.isAuthenticated()).toBe(true);
+    });
+
+    it('should discard expired token from storage on initial load', () => {
+      const expiredToken = createMockJwt(expiredClaims);
+      storage.setItem(AUTH_STORAGE_KEY, expiredToken);
+
+      const freshService = TestBed.runInInjectionContext(() => new AuthService());
+      expect(freshService.token()).toBeNull();
+      expect(freshService.currentUser()).toBeNull();
+      expect(freshService.isAuthenticated()).toBe(false);
+      expect(storage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+    });
+
+    it('should execute login() HTTP request and update reactive signals on success', () => {
+      const token = createMockJwt(validClaims);
+
+      authService
+        .login({ username_or_email: 'test_admin', password: 'ValidPassword123!' })
+        .subscribe((res: AuthResponse) => {
+          expect(res.access_token).toBe(token);
+        });
+
+      const req = httpTesting.expectOne('/api/v1/auth/login');
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual({
+        username_or_email: 'test_admin',
+        password: 'ValidPassword123!',
+      });
+
+      req.flush({
+        access_token: token,
+        token_type: 'bearer',
+      });
+
+      expect(authService.token()).toBe(token);
+      expect(authService.currentUser()?.username).toBe('test_admin');
+      expect(authService.isAuthenticated()).toBe(true);
+    });
+  });
+
+  describe('authInterceptor - Bearer Token Injection & 401 Handling', () => {
+    it('should inject Authorization Bearer header when user has active unexpired token', () => {
+      const token = createMockJwt(validClaims);
+      authService.setToken(token);
+
+      httpClient.get('/api/v1/search?q=catalog').subscribe();
+
+      const req = httpTesting.expectOne('/api/v1/search?q=catalog');
+      expect(req.request.headers.has('Authorization')).toBe(true);
+      expect(req.request.headers.get('Authorization')).toBe(`Bearer ${token}`);
+
+      req.flush({ items: [] });
+    });
+
+    it('should not attach Authorization header when user is unauthenticated', () => {
+      httpClient.get('/api/v1/health').subscribe();
+
+      const req = httpTesting.expectOne('/api/v1/health');
+      expect(req.request.headers.has('Authorization')).toBe(false);
+
+      req.flush({ status: 'ok' });
+    });
+
+    it('should not attach Authorization header if token is expired', () => {
+      const expiredToken = createMockJwt(expiredClaims);
+      authService.setToken(expiredToken);
+
+      httpClient.get('/api/v1/tables').subscribe();
+
+      const req = httpTesting.expectOne('/api/v1/tables');
+      expect(req.request.headers.has('Authorization')).toBe(false);
+
+      req.flush({ items: [] });
+    });
+
+    it('should trigger logout when an HTTP request receives a 401 Unauthorized response', () => {
+      const token = createMockJwt(validClaims);
+      authService.setToken(token);
+      expect(authService.isAuthenticated()).toBe(true);
+
+      let errorCaught = false;
+      httpClient.get('/api/v1/protected-resource').subscribe({
+        next: () => {
+          throw new Error('Expected 401 error, but request succeeded');
+        },
+        error: (err) => {
+          expect(err.status).toBe(401);
+          errorCaught = true;
+        },
+      });
+
+      const req = httpTesting.expectOne('/api/v1/protected-resource');
+      req.flush('Unauthorized', { status: 401, statusText: 'Unauthorized' });
+
+      expect(errorCaught).toBe(true);
+      expect(authService.token()).toBeNull();
+      expect(authService.currentUser()).toBeNull();
+      expect(authService.isAuthenticated()).toBe(false);
+      expect(storage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+    });
+  });
+});
+
+
+=== FILE: D:\datacatalog\frontend\src\app\core\auth\auth.service.ts ===
+import { Injectable, InjectionToken, computed, inject, signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { Observable, tap } from 'rxjs';
+
+export interface UserContext {
+  id: string;
+  username: string;
+  email: string;
+  roles: string[];
+  is_superadmin: boolean;
+  permissions?: string[];
+}
+
+export interface AuthResponse {
+  access_token: string;
+  token_type: string;
+  user?: UserContext;
+}
+
+export interface LoginRequest {
+  username_or_email: string;
+  password: string;
+}
+
+export interface JwtPayload {
+  sub?: string;
+  username?: string;
+  email?: string;
+  roles?: string[];
+  is_superadmin?: boolean;
+  permissions?: string[];
+  exp?: number;
+  iat?: number;
+  nbf?: number;
+  jti?: string;
+  [key: string]: unknown;
+}
+
+export const AUTH_STORAGE_KEY = 'datacatalog_access_token';
+
+/**
+ * Injection token for storage abstraction.
+ * Falls back to an in-memory Storage implementation in environments where
+ * window.localStorage is not accessible (e.g. Node 22+ runners, SSR).
+ */
+export const AUTH_STORAGE = new InjectionToken<Storage>('AUTH_STORAGE', {
+  providedIn: 'root',
+  factory: () => {
+    try {
+      if (
+        typeof window !== 'undefined' &&
+        window.localStorage &&
+        typeof window.localStorage.getItem === 'function'
+      ) {
+        return window.localStorage;
+      }
+    } catch {
+      // Fall through to in-memory store
+    }
+
+    const store = new Map<string, string>();
+    return {
+      getItem: (key: string): string | null => store.get(key) ?? null,
+      setItem: (key: string, value: string): void => {
+        store.set(key, String(value));
+      },
+      removeItem: (key: string): void => {
+        store.delete(key);
+      },
+      clear: (): void => {
+        store.clear();
+      },
+      key: (index: number): string | null => Array.from(store.keys())[index] ?? null,
+      get length(): number {
+        return store.size;
+      },
+    } as Storage;
+  },
+});
+
+@Injectable({
+  providedIn: 'root',
+})
+export class AuthService {
+  private readonly http = inject(HttpClient, { optional: true });
+  private readonly storage = inject(AUTH_STORAGE);
+
+  private readonly _token = signal<string | null>(null);
+  private readonly _currentUser = signal<UserContext | null>(null);
+
+  public readonly token = this._token.asReadonly();
+  public readonly currentUser = this._currentUser.asReadonly();
+
+  public readonly isAuthenticated = computed(() => {
+    const currentToken = this._token();
+    return !!currentToken && !this.isTokenExpired(currentToken);
+  });
+
+  constructor() {
+    this.restoreSessionFromStorage();
+  }
+
+  public getToken(): string | null {
+    return this._token();
+  }
+
+  public setToken(token: string): void {
+    if (!token) {
+      this.logout();
+      return;
+    }
+
+    const payload = this.decodePayload(token);
+    if (!payload) {
+      return;
+    }
+
+    const user: UserContext = {
+      id: payload.sub ?? '',
+      username: payload.username ?? '',
+      email: payload.email ?? '',
+      roles: Array.isArray(payload.roles) ? [...payload.roles] : [],
+      is_superadmin: Boolean(payload.is_superadmin),
+      permissions: Array.isArray(payload.permissions) ? [...payload.permissions] : [],
+    };
+
+    this._token.set(token);
+    this._currentUser.set(user);
+    this.storage.setItem(AUTH_STORAGE_KEY, token);
+  }
+
+  public logout(): void {
+    this._token.set(null);
+    this._currentUser.set(null);
+    this.storage.removeItem(AUTH_STORAGE_KEY);
+  }
+
+  public login(credentials: LoginRequest): Observable<AuthResponse> {
+    if (!this.http) {
+      throw new Error('HttpClient is not available in the current injection context');
+    }
+
+    return this.http.post<AuthResponse>('/api/v1/auth/login', credentials).pipe(
+      tap((response: AuthResponse) => {
+        if (response?.access_token) {
+          this.setToken(response.access_token);
+        }
+      })
+    );
+  }
+
+  public isTokenExpired(token?: string | null): boolean {
+    const targetToken = token !== undefined ? token : this._token();
+    if (!targetToken) {
+      return true;
+    }
+
+    const payload = this.decodePayload(targetToken);
+    if (!payload || typeof payload.exp !== 'number') {
+      return true;
+    }
+
+    const currentEpochSeconds = Math.floor(Date.now() / 1000);
+    return payload.exp <= currentEpochSeconds;
+  }
+
+  public decodePayload(token: string): JwtPayload | null {
+    try {
+      const parts = token.split('.');
+      if (parts.length !== 3) {
+        return null;
+      }
+
+      let base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      while (base64.length % 4 !== 0) {
+        base64 += '=';
+      }
+
+      const binaryString = atob(base64);
+      const bytes = new Uint8Array(binaryString.length);
+      for (let i = 0; i < binaryString.length; i++) {
+        bytes[i] = binaryString.charCodeAt(i);
+      }
+
+      const decodedText = new TextDecoder('utf-8').decode(bytes);
+      return JSON.parse(decodedText) as JwtPayload;
+    } catch {
+      return null;
+    }
+  }
+
+  private restoreSessionFromStorage(): void {
+    const storedToken = this.storage.getItem(AUTH_STORAGE_KEY);
+    if (!storedToken) {
+      return;
+    }
+
+    if (!this.isTokenExpired(storedToken)) {
+      this.setToken(storedToken);
+    } else {
+      this.storage.removeItem(AUTH_STORAGE_KEY);
+    }
+  }
+}
+
+
+=== FILE: D:\datacatalog\frontend\src\app\core\auth\rbac.service.spec.ts ===
+import { TestBed } from '@angular/core/testing';
+import { AuthService, AUTH_STORAGE } from './auth.service';
+import { RbacService, PermissionAction } from './rbac.service';
+
+function createMockJwt(payload: Record<string, unknown>): string {
+  const header = { alg: 'HS256', typ: 'JWT' };
+  const base64Url = (obj: unknown) => {
+    const json = JSON.stringify(obj);
+    return btoa(json).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+  };
+  return `${base64Url(header)}.${base64Url(payload)}.mock_signature`;
+}
+
+describe('RbacService', () => {
+  let rbacService: RbacService;
+  let authService: AuthService;
+  let storage: Storage;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [AuthService, RbacService],
+    });
+
+    storage = TestBed.inject(AUTH_STORAGE);
+    storage.clear();
+
+    authService = TestBed.inject(AuthService);
+    rbacService = TestBed.inject(RbacService);
+  });
+
+  afterEach(() => {
+    storage.clear();
+  });
+
+  it('should return false for all checks when no user is logged in', () => {
+    authService.logout();
+
+    expect(rbacService.hasPermission(PermissionAction.VIEW_METADATA)).toBe(false);
+    expect(rbacService.hasPermission(PermissionAction.EDIT_DESCRIPTION)).toBe(false);
+    expect(rbacService.hasAnyPermission([PermissionAction.VIEW_METADATA])).toBe(false);
+    expect(rbacService.hasRole('ADMIN')).toBe(false);
+    expect(rbacService.effectivePermissions().size).toBe(0);
+  });
+
+  it('should grant all permissions and roles to superadmin', () => {
+    const token = createMockJwt({
+      sub: 'admin-uuid',
+      username: 'superadmin',
+      email: 'admin@datacatalog.com',
+      roles: ['SUPERADMIN'],
+      is_superadmin: true,
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+    authService.setToken(token);
+
+    expect(rbacService.hasPermission(PermissionAction.VIEW_METADATA)).toBe(true);
+    expect(rbacService.hasPermission(PermissionAction.EDIT_DESCRIPTION)).toBe(true);
+    expect(rbacService.hasPermission(PermissionAction.MANAGE_TAGS)).toBe(true);
+    expect(rbacService.hasPermission(PermissionAction.MANAGE_CONNECTIONS)).toBe(true);
+    expect(rbacService.hasPermission(PermissionAction.VIEW_AUDIT_LOGS)).toBe(true);
+    expect(rbacService.hasPermission(PermissionAction.EXPORT_REPORTS)).toBe(true);
+    expect(rbacService.hasPermission([PermissionAction.VIEW_AUDIT_LOGS, PermissionAction.MANAGE_CONNECTIONS])).toBe(true);
+    expect(rbacService.hasRole('ANY_ROLE')).toBe(true);
+  });
+
+  it('should resolve standard role permissions for DATA_STEWARD', () => {
+    const token = createMockJwt({
+      sub: 'steward-uuid',
+      username: 'steward',
+      email: 'steward@datacatalog.com',
+      roles: ['DATA_STEWARD'],
+      is_superadmin: false,
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+    authService.setToken(token);
+
+    expect(rbacService.hasPermission(PermissionAction.VIEW_METADATA)).toBe(true);
+    expect(rbacService.hasPermission(PermissionAction.EDIT_DESCRIPTION)).toBe(true);
+    expect(rbacService.hasPermission(PermissionAction.MANAGE_TAGS)).toBe(true);
+    expect(rbacService.hasPermission(PermissionAction.EXPORT_REPORTS)).toBe(true);
+
+    // Should NOT have manage connections or view audit logs
+    expect(rbacService.hasPermission(PermissionAction.MANAGE_CONNECTIONS)).toBe(false);
+    expect(rbacService.hasPermission(PermissionAction.VIEW_AUDIT_LOGS)).toBe(false);
+  });
+
+  it('should support dynamic custom permissions and grant/revoke', () => {
+    const token = createMockJwt({
+      sub: 'viewer-uuid',
+      username: 'viewer',
+      email: 'viewer@datacatalog.com',
+      roles: ['VIEWER'],
+      is_superadmin: false,
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+    authService.setToken(token);
+
+    expect(rbacService.hasPermission(PermissionAction.EDIT_DESCRIPTION)).toBe(false);
+
+    // Grant custom permission
+    rbacService.grantPermission(PermissionAction.EDIT_DESCRIPTION);
+    expect(rbacService.hasPermission(PermissionAction.EDIT_DESCRIPTION)).toBe(true);
+
+    // Revoke custom permission
+    rbacService.revokePermission(PermissionAction.EDIT_DESCRIPTION);
+    expect(rbacService.hasPermission(PermissionAction.EDIT_DESCRIPTION)).toBe(false);
+  });
+
+  it('should support hasAnyPermission across multiple actions', () => {
+    const token = createMockJwt({
+      sub: 'analyst-uuid',
+      username: 'analyst',
+      email: 'analyst@datacatalog.com',
+      roles: ['ANALYST'],
+      is_superadmin: false,
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+    authService.setToken(token);
+
+    // Analyst has VIEW_METADATA and EXPORT_REPORTS
+    expect(
+      rbacService.hasAnyPermission([
+        PermissionAction.VIEW_AUDIT_LOGS,
+        PermissionAction.EXPORT_REPORTS,
+      ])
+    ).toBe(true);
+
+    expect(
+      rbacService.hasAnyPermission([
+        PermissionAction.VIEW_AUDIT_LOGS,
+        PermissionAction.MANAGE_CONNECTIONS,
+      ])
+    ).toBe(false);
+  });
+});
+
+
+
+=== FILE: D:\datacatalog\frontend\src\app\core\auth\rbac.service.ts ===
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { AuthService } from './auth.service';
+
+export enum PermissionAction {
+  VIEW_METADATA = 'VIEW_METADATA',
+  EDIT_DESCRIPTION = 'EDIT_DESCRIPTION',
+  MANAGE_TAGS = 'MANAGE_TAGS',
+  MANAGE_CATEGORIES = 'MANAGE_CATEGORIES',
+  MANAGE_CONNECTIONS = 'MANAGE_CONNECTIONS',
+  MANAGE_USERS = 'MANAGE_USERS',
+  MANAGE_ROLES = 'MANAGE_ROLES',
+  MANAGE_SCHEDULES = 'MANAGE_SCHEDULES',
+  VIEW_AUDIT_LOGS = 'VIEW_AUDIT_LOGS',
+  EXPORT_REPORTS = 'EXPORT_REPORTS',
+  MANAGE_DB_USERS = 'MANAGE_DB_USERS',
+}
+
+export const ALL_PERMISSION_ACTIONS: PermissionAction[] = [
+  PermissionAction.VIEW_METADATA,
+  PermissionAction.EDIT_DESCRIPTION,
+  PermissionAction.MANAGE_TAGS,
+  PermissionAction.MANAGE_CATEGORIES,
+  PermissionAction.MANAGE_CONNECTIONS,
+  PermissionAction.MANAGE_USERS,
+  PermissionAction.MANAGE_ROLES,
+  PermissionAction.MANAGE_SCHEDULES,
+  PermissionAction.VIEW_AUDIT_LOGS,
+  PermissionAction.EXPORT_REPORTS,
+  PermissionAction.MANAGE_DB_USERS,
+];
+
+export interface PermissionDefinition {
+  action: PermissionAction;
+  name: string;
+  description: string;
+  module: string;
+}
+
+export const SYSTEM_PERMISSIONS: PermissionDefinition[] = [
+  {
+    action: PermissionAction.MANAGE_CATEGORIES,
+    name: 'مدیریت دسته‌بندی موضوعات',
+    description: 'تعریف و مدیریت دسته‌بندی موضوعات درختی و سلسله‌مراتبی کاتالوگ',
+    module: 'حاکمیت داده',
+  },
+  {
+    action: PermissionAction.MANAGE_CONNECTIONS,
+    name: 'مدیریت پایگاه‌های داده',
+    description: 'افزودن و ویرایش پایگاه‌های داده و اتصالات',
+    module: 'اتصالات',
+  },
+  {
+    action: PermissionAction.MANAGE_DB_USERS,
+    name: 'پایش و مدیریت کاربران پایگاه‌های داده',
+    description: 'مشاهده لیست کاربران تعریف‌شده روی پایگاه‌های داده متصل، نقش‌ها و غیرفعال/فعال‌سازی آنها',
+    module: 'اتصالات',
+  },
+  {
+    action: PermissionAction.MANAGE_USERS,
+    name: 'مدیریت کاربران',
+    description: 'افزودن، ویرایش و غیرفعال‌سازی کاربران و انتساب دسترسی‌ها',
+    module: 'دسترسی',
+  },
+  {
+    action: PermissionAction.MANAGE_ROLES,
+    name: 'مدیریت نقش‌ها',
+    description: 'افزودن، ویرایش و حذف نقش‌ها و مجوزها',
+    module: 'دسترسی',
+  },
+  {
+    action: PermissionAction.MANAGE_SCHEDULES,
+    name: 'مدیریت زمان‌بندی',
+    description: 'مدیریت زمان‌بندی استخراج و بروزرسانی خودکار کاتالوگ',
+    module: 'زمان‌بندی',
+  },
+  {
+    action: PermissionAction.VIEW_AUDIT_LOGS,
+    name: 'مشاهده لاگ‌های ممیزی',
+    description: 'مشاهده و فیلتر لاگ‌های ممیزی سامانه',
+    module: 'امنیت و ممیزی',
+  },
+  {
+    action: PermissionAction.EXPORT_REPORTS,
+    name: 'گزارش‌گیری کاتالوگ',
+    description: 'گزارش‌گیری از دیتاکاتالوگ دیتابیس‌های انتخابی',
+    module: 'گزارش‌ها',
+  },
+  {
+    action: PermissionAction.EDIT_DESCRIPTION,
+    name: 'ویرایش و تایید توضیحات',
+    description: 'ویرایش توضیحات فاقد مقدار و تایید پیشنهادهای هوش مصنوعی',
+    module: 'محتوا و مستندات',
+  },
+  {
+    action: PermissionAction.VIEW_METADATA,
+    name: 'مشاهده متاداده کاتالوگ',
+    description: 'مشاهده ساختار جداول، نوع ستون‌ها و مشخصات پایه کاتالوگ',
+    module: 'کاتالوگ داده',
+  },
+  {
+    action: PermissionAction.MANAGE_TAGS,
+    name: 'مدیریت برچسب و طبقه‌بندی',
+    description: 'انتساب برچسب‌های تجاری و طبقه‌بندی سطوح امنیت',
+    module: 'کاتالوگ داده',
+  },
+];
+
+export const ROLE_PERMISSIONS: Record<string, string[]> = {
+  SUPERADMIN: ALL_PERMISSION_ACTIONS,
+  ADMIN: ALL_PERMISSION_ACTIONS,
+  DATA_STEWARD: [
+    PermissionAction.VIEW_METADATA,
+    PermissionAction.EDIT_DESCRIPTION,
+    PermissionAction.MANAGE_TAGS,
+    PermissionAction.EXPORT_REPORTS,
+  ],
+  DATASTEWARD: [
+    PermissionAction.VIEW_METADATA,
+    PermissionAction.EDIT_DESCRIPTION,
+    PermissionAction.MANAGE_TAGS,
+    PermissionAction.EXPORT_REPORTS,
+  ],
+  DATA_ENGINEER: [
+    PermissionAction.VIEW_METADATA,
+    PermissionAction.MANAGE_CONNECTIONS,
+    PermissionAction.EXPORT_REPORTS,
+  ],
+  DATAENGINEER: [
+    PermissionAction.VIEW_METADATA,
+    PermissionAction.MANAGE_CONNECTIONS,
+    PermissionAction.EXPORT_REPORTS,
+  ],
+  ANALYST: [
+    PermissionAction.VIEW_METADATA,
+    PermissionAction.EXPORT_REPORTS,
+  ],
+  DATAANALYST: [
+    PermissionAction.VIEW_METADATA,
+    PermissionAction.EXPORT_REPORTS,
+  ],
+  DATA_ANALYST: [
+    PermissionAction.VIEW_METADATA,
+    PermissionAction.EXPORT_REPORTS,
+  ],
+  VIEWER: [
+    PermissionAction.VIEW_METADATA,
+  ],
+  CATALOG_VIEWER: [
+    PermissionAction.VIEW_METADATA,
+  ],
+};
+
+@Injectable({
+  providedIn: 'root',
+})
+export class RbacService {
+  private readonly authService = inject(AuthService);
+  private readonly _customPermissions = signal<Set<string>>(new Set());
+
+  public readonly customPermissions = this._customPermissions.asReadonly();
+
+  /**
+   * Computed reactive signal containing all effective uppercase permission strings
+   * resolved from superadmin status, explicit user permissions, assigned roles,
+   * and custom overrides.
+   */
+  public readonly effectivePermissions = computed<Set<string>>(() => {
+    const user = this.authService.currentUser();
+    if (!user) {
+      return new Set();
+    }
+
+    if (user.is_superadmin) {
+      return new Set(ALL_PERMISSION_ACTIONS.map(action => action.toUpperCase()));
+    }
+
+    const resolved = new Set<string>();
+
+    // Add permissions from user context (e.g. from token)
+    if (Array.isArray(user.permissions)) {
+      for (const perm of user.permissions) {
+        if (typeof perm === 'string' && perm.trim()) {
+          resolved.add(perm.trim().toUpperCase());
+        }
+      }
+    }
+
+    // Add permissions mapped from user roles
+    if (Array.isArray(user.roles)) {
+      for (const role of user.roles) {
+        const normalizedRole = role?.trim().toUpperCase() ?? '';
+        const rolePerms = ROLE_PERMISSIONS[normalizedRole];
+        if (Array.isArray(rolePerms)) {
+          for (const perm of rolePerms) {
+            resolved.add(perm.toUpperCase());
+          }
+        }
+      }
+    }
+
+    // Add dynamic custom permissions
+    for (const perm of this._customPermissions()) {
+      resolved.add(perm.toUpperCase());
+    }
+
+    return resolved;
+  });
+
+  /**
+   * Checks whether the current user has the required permission (or all permissions if an array is provided).
+   * Reactive when invoked inside an Angular effect() or computed().
+   */
+  public hasPermission(action: string | string[]): boolean {
+    const user = this.authService.currentUser();
+    if (!user) {
+      return false;
+    }
+
+    if (user.is_superadmin) {
+      return true;
+    }
+
+    const permissions = this.effectivePermissions();
+
+    if (Array.isArray(action)) {
+      if (action.length === 0) {
+        return true;
+      }
+      return action.every(a => typeof a === 'string' && permissions.has(a.trim().toUpperCase()));
+    }
+
+    if (typeof action !== 'string' || !action.trim()) {
+      return false;
+    }
+
+    return permissions.has(action.trim().toUpperCase());
+  }
+
+  /**
+   * Checks whether the current user has ANY of the specified permissions.
+   */
+  public hasAnyPermission(actions: string[]): boolean {
+    const user = this.authService.currentUser();
+    if (!user) {
+      return false;
+    }
+
+    if (user.is_superadmin) {
+      return true;
+    }
+
+    if (!Array.isArray(actions) || actions.length === 0) {
+      return false;
+    }
+
+    const permissions = this.effectivePermissions();
+    return actions.some(a => typeof a === 'string' && permissions.has(a.trim().toUpperCase()));
+  }
+
+  /**
+   * Checks whether the current user has a specific role or any role from the provided list.
+   */
+  public hasRole(role: string | string[]): boolean {
+    const user = this.authService.currentUser();
+    if (!user) {
+      return false;
+    }
+
+    if (user.is_superadmin) {
+      return true;
+    }
+
+    const userRoles = new Set((user.roles ?? []).map(r => r.toUpperCase()));
+
+    if (Array.isArray(role)) {
+      return role.some(r => userRoles.has(r.trim().toUpperCase()));
+    }
+
+    return userRoles.has(role.trim().toUpperCase());
+  }
+
+  /**
+   * Sets custom dynamic permissions overriding or augmenting role-based permissions.
+   */
+  public setPermissions(permissions: string[]): void {
+    const normalized = new Set(
+      permissions
+        .filter(p => typeof p === 'string' && p.trim().length > 0)
+        .map(p => p.trim().toUpperCase())
+    );
+    this._customPermissions.set(normalized);
+  }
+
+  /**
+   * Grants a single permission dynamically.
+   */
+  public grantPermission(permission: string): void {
+    if (!permission || typeof permission !== 'string') {
+      return;
+    }
+    const current = new Set(this._customPermissions());
+    current.add(permission.trim().toUpperCase());
+    this._customPermissions.set(current);
+  }
+
+  /**
+   * Revokes a single dynamic permission.
+   */
+  public revokePermission(permission: string): void {
+    if (!permission || typeof permission !== 'string') {
+      return;
+    }
+    const current = new Set(this._customPermissions());
+    current.delete(permission.trim().toUpperCase());
+    this._customPermissions.set(current);
+  }
+
+  /**
+   * Clears all custom permissions.
+   */
+  public clearPermissions(): void {
+    this._customPermissions.set(new Set());
+  }
+}
+
+
+
+=== FILE: D:\datacatalog\frontend\src\app\core\directives\has-permission.directive.spec.ts ===
+import { Component, signal } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { AuthService, AUTH_STORAGE } from '../auth/auth.service';
+import { RbacService, PermissionAction } from '../auth/rbac.service';
+import { HasPermissionDirective } from './has-permission.directive';
+
+function createMockJwt(payload: Record<string, unknown>): string {
+  const header = { alg: 'HS256', typ: 'JWT' };
+  const base64Url = (obj: unknown) => {
+    const json = JSON.stringify(obj);
+    return btoa(json).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+  };
+  return `${base64Url(header)}.${base64Url(payload)}.mock_signature`;
+}
+
+@Component({
+  standalone: true,
+  imports: [HasPermissionDirective],
+  template: `
+    <div id="default-container">
+      <button *hasPermission="'EDIT_DESCRIPTION'" id="btn-edit">
+        Edit Description
+      </button>
+
+      <button *hasPermission="'MANAGE_CONNECTIONS'" id="btn-conn">
+        Manage Connections
+      </button>
+
+      <div *hasPermission="['VIEW_METADATA', 'MANAGE_TAGS']" id="tags-panel">
+        Tags Panel
+      </div>
+
+      <div *hasPermission="'VIEW_AUDIT_LOGS'; else fallbackTpl" id="audit-panel">
+        Audit Logs Allowed
+      </div>
+      <ng-template #fallbackTpl>
+        <span id="audit-denied">Access Denied to Audit Logs</span>
+      </ng-template>
+
+      <div *hasPermission="dynamicAction()" id="dynamic-action-block">
+        Dynamic Block
+      </div>
+    </div>
+  `,
+})
+class TestHostComponent {
+  public dynamicAction = signal<string>('VIEW_METADATA');
+}
+
+describe('HasPermissionDirective (T022)', () => {
+  let fixture: ComponentFixture<TestHostComponent>;
+  let hostComponent: TestHostComponent;
+  let authService: AuthService;
+  let rbacService: RbacService;
+  let storage: Storage;
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [TestHostComponent, HasPermissionDirective],
+      providers: [AuthService, RbacService],
+    }).compileComponents();
+
+    storage = TestBed.inject(AUTH_STORAGE);
+    storage.clear();
+
+    authService = TestBed.inject(AuthService);
+    rbacService = TestBed.inject(RbacService);
+    fixture = TestBed.createComponent(TestHostComponent);
+    hostComponent = fixture.componentInstance;
+  });
+
+  afterEach(() => {
+    storage.clear();
+  });
+
+  it('should remove elements from DOM when user is not authenticated or lacks permission', () => {
+    authService.logout();
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('#btn-edit')).toBeNull();
+    expect(compiled.querySelector('#btn-conn')).toBeNull();
+    expect(compiled.querySelector('#tags-panel')).toBeNull();
+    expect(compiled.querySelector('#audit-panel')).toBeNull();
+    // Fallback template should be rendered
+    expect(compiled.querySelector('#audit-denied')).not.toBeNull();
+    expect(compiled.querySelector('#audit-denied')?.textContent).toContain(
+      'Access Denied to Audit Logs'
+    );
+  });
+
+  it('should render allowed elements and omit disallowed elements based on user role', () => {
+    // DATA_STEWARD has VIEW_METADATA, EDIT_DESCRIPTION, MANAGE_TAGS, EXPORT_REPORTS
+    // does not have MANAGE_CONNECTIONS or VIEW_AUDIT_LOGS
+    const token = createMockJwt({
+      sub: 'steward-1',
+      username: 'data_steward',
+      email: 'steward@datacatalog.com',
+      roles: ['DATA_STEWARD'],
+      is_superadmin: false,
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+    authService.setToken(token);
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    // Allowed
+    expect(compiled.querySelector('#btn-edit')).not.toBeNull();
+    expect(compiled.querySelector('#tags-panel')).not.toBeNull();
+
+    // Disallowed
+    expect(compiled.querySelector('#btn-conn')).toBeNull();
+    expect(compiled.querySelector('#audit-panel')).toBeNull();
+    expect(compiled.querySelector('#audit-denied')).not.toBeNull();
+  });
+
+  it('should render all elements when user is superadmin', () => {
+    const token = createMockJwt({
+      sub: 'admin-1',
+      username: 'superadmin',
+      email: 'admin@datacatalog.com',
+      roles: ['SUPERADMIN'],
+      is_superadmin: true,
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+    authService.setToken(token);
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('#btn-edit')).not.toBeNull();
+    expect(compiled.querySelector('#btn-conn')).not.toBeNull();
+    expect(compiled.querySelector('#tags-panel')).not.toBeNull();
+    expect(compiled.querySelector('#audit-panel')).not.toBeNull();
+    expect(compiled.querySelector('#audit-denied')).toBeNull();
+  });
+
+  it('should reactively update DOM when authentication state changes via Signals', () => {
+    // 1. Initially unauthenticated
+    authService.logout();
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('#btn-edit')).toBeNull();
+
+    // 2. User logs in with steward role
+    const token = createMockJwt({
+      sub: 'steward-2',
+      username: 'steward2',
+      email: 'steward2@datacatalog.com',
+      roles: ['DATA_STEWARD'],
+      is_superadmin: false,
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+    authService.setToken(token);
+    fixture.detectChanges();
+
+    // DOM should immediately update to render #btn-edit
+    expect(compiled.querySelector('#btn-edit')).not.toBeNull();
+
+    // 3. User logs out
+    authService.logout();
+    fixture.detectChanges();
+
+    // DOM should immediately clear #btn-edit
+    expect(compiled.querySelector('#btn-edit')).toBeNull();
+  });
+
+  it('should reactively update DOM when dynamic action signal changes', () => {
+    // VIEWER role only has VIEW_METADATA
+    const token = createMockJwt({
+      sub: 'viewer-1',
+      username: 'viewer',
+      email: 'viewer@datacatalog.com',
+      roles: ['VIEWER'],
+      is_superadmin: false,
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+    authService.setToken(token);
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    // Initially dynamicAction is VIEW_METADATA, which viewer has
+    expect(compiled.querySelector('#dynamic-action-block')).not.toBeNull();
+
+    // Switch action signal to MANAGE_CONNECTIONS, which viewer lacks
+    hostComponent.dynamicAction.set('MANAGE_CONNECTIONS');
+    fixture.detectChanges();
+
+    expect(compiled.querySelector('#dynamic-action-block')).toBeNull();
+  });
+});
+
+
+
+=== FILE: D:\datacatalog\frontend\src\app\core\directives\has-permission.directive.ts ===
+import {
+  Directive,
+  Input,
+  TemplateRef,
+  ViewContainerRef,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
+import { RbacService } from '../auth/rbac.service';
+
+/**
+ * Structural directive conditionally rendering DOM elements based on RBAC permissions.
+ *
+ * Driven reactively by Angular Signals:
+ * Re-evaluates automatically when user authentication, role assignment, or input parameters change.
+ *
+ * Usage:
+ * ```html
+ * <button *hasPermission="'EDIT_DESCRIPTION'">Edit Table</button>
+ *
+ * <div *hasPermission="['VIEW_METADATA', 'MANAGE_TAGS']">Governance Controls</div>
+ *
+ * <div *hasPermission="'VIEW_AUDIT_LOGS'; else accessDenied">Audit Log</div>
+ * <ng-template #accessDenied><span>Access Restricted</span></ng-template>
+ * ```
+ */
+@Directive({
+  selector: '[hasPermission]',
+  standalone: true,
+})
+export class HasPermissionDirective {
+  private readonly rbacService = inject(RbacService);
+  private readonly templateRef = inject(TemplateRef<unknown>);
+  private readonly viewContainer = inject(ViewContainerRef);
+
+  private readonly _action = signal<string | string[]>('');
+  private readonly _elseTemplate = signal<TemplateRef<unknown> | null>(null);
+
+  private currentView: 'main' | 'else' | 'none' = 'none';
+
+  @Input('hasPermission')
+  set hasPermission(action: string | string[] | null | undefined) {
+    this._action.set(action ?? '');
+  }
+
+  @Input('hasPermissionElse')
+  set hasPermissionElse(template: TemplateRef<unknown> | null | undefined) {
+    this._elseTemplate.set(template ?? null);
+  }
+
+  constructor() {
+    effect(() => {
+      const action = this._action();
+      const elseTpl = this._elseTemplate();
+
+      // Read effectivePermissions to establish reactive dependency on RBAC state
+      const allowed = this.rbacService.hasPermission(action);
+
+      if (allowed) {
+        if (this.currentView !== 'main') {
+          this.viewContainer.clear();
+          this.viewContainer.createEmbeddedView(this.templateRef);
+          this.currentView = 'main';
+        }
+      } else if (elseTpl) {
+        if (this.currentView !== 'else') {
+          this.viewContainer.clear();
+          this.viewContainer.createEmbeddedView(elseTpl);
+          this.currentView = 'else';
+        }
+      } else {
+        if (this.currentView !== 'none') {
+          this.viewContainer.clear();
+          this.currentView = 'none';
+        }
+      }
+    });
+  }
+}
+
+
+
+=== FILE: D:\datacatalog\frontend\src\app\core\guards\auth.guard.ts ===
+import { inject } from '@angular/core';
+import { CanActivateFn, Router } from '@angular/router';
+import { AuthService } from '../auth/auth.service';
+
+export const authGuard: CanActivateFn = (_route, _state) => {
+  const authService = inject(AuthService);
+  const router = inject(Router);
+
+  if (authService.isAuthenticated()) {
+    return true;
+  }
+
+  return router.parseUrl('/login');
+};
+
+
+=== FILE: D:\datacatalog\frontend\src\app\core\guards\permission.guard.spec.ts ===
+import { TestBed } from '@angular/core/testing';
+import {
+  ActivatedRouteSnapshot,
+  Router,
+  RouterStateSnapshot,
+  UrlTree,
+  provideRouter,
+} from '@angular/router';
+import { AuthService, AUTH_STORAGE } from '../auth/auth.service';
+import { RbacService, PermissionAction } from '../auth/rbac.service';
+import { permissionGuard } from './permission.guard';
+
+function createMockJwt(payload: Record<string, unknown>): string {
+  const header = { alg: 'HS256', typ: 'JWT' };
+  const base64Url = (obj: unknown) => {
+    const json = JSON.stringify(obj);
+    return btoa(json).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+  };
+  return `${base64Url(header)}.${base64Url(payload)}.mock_signature`;
+}
+
+describe('permissionGuard (T022)', () => {
+  let rbacService: RbacService;
+  let authService: AuthService;
+  let router: Router;
+  let storage: Storage;
+
+  const mockRoute = (data: Record<string, unknown> = {}): ActivatedRouteSnapshot => {
+    return {
+      data,
+      params: {},
+      queryParams: {},
+      url: [],
+    } as unknown as ActivatedRouteSnapshot;
+  };
+
+  const mockState = (url = '/protected'): RouterStateSnapshot => {
+    return {
+      url,
+      root: {} as ActivatedRouteSnapshot,
+    } as RouterStateSnapshot;
+  };
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        AuthService,
+        RbacService,
+      ],
+    });
+
+    storage = TestBed.inject(AUTH_STORAGE);
+    storage.clear();
+
+    authService = TestBed.inject(AuthService);
+    rbacService = TestBed.inject(RbacService);
+    router = TestBed.inject(Router);
+  });
+
+  afterEach(() => {
+    storage.clear();
+  });
+
+  describe('Factory usage: permissionGuard(requiredAction)', () => {
+    it('should allow access (return true) when user has the required permission', () => {
+      // Data steward has VIEW_METADATA and EDIT_DESCRIPTION
+      const token = createMockJwt({
+        sub: 'user-1',
+        username: 'steward_user',
+        email: 'steward@datacatalog.com',
+        roles: ['DATA_STEWARD'],
+        is_superadmin: false,
+        exp: Math.floor(Date.now() / 1000) + 3600,
+      });
+      authService.setToken(token);
+
+      const guard = permissionGuard(PermissionAction.EDIT_DESCRIPTION);
+      const result = TestBed.runInInjectionContext(() =>
+        guard(mockRoute(), mockState())
+      );
+
+      expect(result).toBe(true);
+    });
+
+    it('should block access and return UrlTree to /unauthorized when user lacks required permission', () => {
+      // Viewer only has VIEW_METADATA, not EDIT_DESCRIPTION
+      const token = createMockJwt({
+        sub: 'user-2',
+        username: 'viewer_user',
+        email: 'viewer@datacatalog.com',
+        roles: ['VIEWER'],
+        is_superadmin: false,
+        exp: Math.floor(Date.now() / 1000) + 3600,
+      });
+      authService.setToken(token);
+
+      const guard = permissionGuard(PermissionAction.EDIT_DESCRIPTION);
+      const result = TestBed.runInInjectionContext(() =>
+        guard(mockRoute(), mockState())
+      );
+
+      expect(result instanceof UrlTree).toBe(true);
+      expect((result as UrlTree).toString()).toBe('/unauthorized');
+    });
+
+    it('should always allow superadmin user regardless of required permission', () => {
+      const token = createMockJwt({
+        sub: 'admin-user',
+        username: 'root_admin',
+        email: 'root@datacatalog.com',
+        roles: ['SUPERADMIN'],
+        is_superadmin: true,
+        exp: Math.floor(Date.now() / 1000) + 3600,
+      });
+      authService.setToken(token);
+
+      const guard = permissionGuard(PermissionAction.MANAGE_CONNECTIONS);
+      const result = TestBed.runInInjectionContext(() =>
+        guard(mockRoute(), mockState())
+      );
+
+      expect(result).toBe(true);
+    });
+
+    it('should block unauthenticated user and redirect to /unauthorized', () => {
+      authService.logout();
+
+      const guard = permissionGuard(PermissionAction.VIEW_METADATA);
+      const result = TestBed.runInInjectionContext(() =>
+        guard(mockRoute(), mockState())
+      );
+
+      expect(result instanceof UrlTree).toBe(true);
+      expect((result as UrlTree).toString()).toBe('/unauthorized');
+    });
+
+    it('should enforce multiple permissions when array is passed', () => {
+      // Data steward has VIEW_METADATA, EDIT_DESCRIPTION, MANAGE_TAGS, EXPORT_REPORTS
+      // but lacks MANAGE_CONNECTIONS
+      const token = createMockJwt({
+        sub: 'user-steward',
+        username: 'steward',
+        email: 'steward@datacatalog.com',
+        roles: ['DATA_STEWARD'],
+        is_superadmin: false,
+        exp: Math.floor(Date.now() / 1000) + 3600,
+      });
+      authService.setToken(token);
+
+      // Should pass when user has all requested
+      const passingGuard = permissionGuard([
+        PermissionAction.VIEW_METADATA,
+        PermissionAction.EDIT_DESCRIPTION,
+      ]);
+      const passResult = TestBed.runInInjectionContext(() =>
+        passingGuard(mockRoute(), mockState())
+      );
+      expect(passResult).toBe(true);
+
+      // Should block when user lacks one of them
+      const blockingGuard = permissionGuard([
+        PermissionAction.VIEW_METADATA,
+        PermissionAction.MANAGE_CONNECTIONS,
+      ]);
+      const blockResult = TestBed.runInInjectionContext(() =>
+        blockingGuard(mockRoute(), mockState())
+      );
+      expect(blockResult instanceof UrlTree).toBe(true);
+      expect((blockResult as UrlTree).toString()).toBe('/unauthorized');
+    });
+  });
+
+  describe('Direct router usage: permissionGuard(route, state)', () => {
+    it('should inspect route.data.permission and allow when authorized', () => {
+      const token = createMockJwt({
+        sub: 'engineer-1',
+        username: 'engineer',
+        email: 'eng@datacatalog.com',
+        roles: ['DATA_ENGINEER'],
+        is_superadmin: false,
+        exp: Math.floor(Date.now() / 1000) + 3600,
+      });
+      authService.setToken(token);
+
+      const route = mockRoute({ permission: PermissionAction.MANAGE_CONNECTIONS });
+      const result = TestBed.runInInjectionContext(() =>
+        permissionGuard(route, mockState('/connections'))
+      );
+
+      expect(result).toBe(true);
+    });
+
+    it('should inspect route.data.permission and block when unauthorized', () => {
+      const token = createMockJwt({
+        sub: 'engineer-2',
+        username: 'engineer2',
+        email: 'eng2@datacatalog.com',
+        roles: ['DATA_ENGINEER'],
+        is_superadmin: false,
+        exp: Math.floor(Date.now() / 1000) + 3600,
+      });
+      authService.setToken(token);
+
+      const route = mockRoute({ permission: PermissionAction.VIEW_AUDIT_LOGS });
+      const result = TestBed.runInInjectionContext(() =>
+        permissionGuard(route, mockState('/audit'))
+      );
+
+      expect(result instanceof UrlTree).toBe(true);
+      expect((result as UrlTree).toString()).toBe('/unauthorized');
+    });
+  });
+});
+
+
+
+=== FILE: D:\datacatalog\frontend\src\app\core\guards\permission.guard.ts ===
+import { inject } from '@angular/core';
+import {
+  ActivatedRouteSnapshot,
+  CanActivateFn,
+  Router,
+  RouterStateSnapshot,
+  UrlTree,
+} from '@angular/router';
+import { RbacService } from '../auth/rbac.service';
+
+/**
+ * Functional permission route guard enforcing RBAC authorization.
+ *
+ * Supports two usage patterns:
+ * 1. Factory invocation in route config:
+ *    `canActivate: [permissionGuard('EDIT_DESCRIPTION')]`
+ *    `canActivate: [permissionGuard(['VIEW_METADATA', 'MANAGE_TAGS'])]`
+ *
+ * 2. Direct CanActivateFn registration relying on route data:
+ *    `canActivate: [permissionGuard]`
+ *    `data: { permission: 'EDIT_DESCRIPTION' }`
+ */
+export function permissionGuard(requiredAction: string | string[]): CanActivateFn;
+export function permissionGuard(
+  route: ActivatedRouteSnapshot,
+  state: RouterStateSnapshot
+): boolean | UrlTree;
+export function permissionGuard(
+  arg1: string | string[] | ActivatedRouteSnapshot,
+  arg2?: RouterStateSnapshot
+): CanActivateFn | boolean | UrlTree {
+  if (typeof arg1 === 'string' || Array.isArray(arg1)) {
+    const requiredAction = arg1;
+    return (
+      _route: ActivatedRouteSnapshot,
+      _state: RouterStateSnapshot
+    ): boolean | UrlTree => {
+      const rbacService = inject(RbacService);
+      const router = inject(Router);
+
+      if (rbacService.hasPermission(requiredAction)) {
+        return true;
+      }
+      return router.parseUrl('/unauthorized');
+    };
+  }
+
+  // Invoked directly by the Angular Router as CanActivateFn
+  const route = arg1 as ActivatedRouteSnapshot;
+  const rbacService = inject(RbacService);
+  const router = inject(Router);
+
+  const requiredAction = (route.data?.['permission'] ??
+    route.data?.['action'] ??
+    route.data?.['requiredAction']) as string | string[] | undefined;
+
+  if (!requiredAction || rbacService.hasPermission(requiredAction)) {
+    return true;
+  }
+
+  return router.parseUrl('/unauthorized');
+}
+
+
+
+=== FILE: D:\datacatalog\frontend\src\app\core\services\drift.service.ts ===
+import { Injectable, inject } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { Observable } from 'rxjs';
+
+export type DriftResolutionAction = 'RETAIN_APPROVED' | 'OVERWRITE_WITH_SOURCE' | 'CUSTOM_MERGE';
+
+export interface ColumnDriftDetail {
+  column_id: string;
+  column_name: string;
+  source_description?: string | null;
+  approved_description?: string | null;
+  drift_detected: boolean;
+}
+
+export interface DescriptionDriftDetailResponse {
+  table_id: string;
+  table_name: string;
+  table_source_description?: string | null;
+  table_approved_description?: string | null;
+  drift_detected: boolean;
+  column_drifts: ColumnDriftDetail[];
+}
+
+export interface ColumnDriftResolutionRequest {
+  column_id: string;
+  resolution_action: DriftResolutionAction;
+  custom_description?: string | null;
+}
+
+export interface ResolveDescriptionDriftRequest {
+  resolution_action: DriftResolutionAction;
+  custom_description?: string | null;
+  column_resolutions?: ColumnDriftResolutionRequest[];
+}
+
+export interface DescriptionDriftResolutionResponse {
+  success: boolean;
+  message: string;
+  resolved_at: string;
+}
+
+@Injectable({
+  providedIn: 'root',
+})
+export class DriftService {
+  private readonly http = inject(HttpClient);
+  private readonly tablesUrl = '/api/v1/tables';
+
+  /**
+   * Returns side-by-side comparison between native source database comment
+   * and curated approved description for a table and its columns.
+   */
+  getTableDrift(tableId: string): Observable<DescriptionDriftDetailResponse> {
+    return this.http.get<DescriptionDriftDetailResponse>(
+      `${this.tablesUrl}/${tableId}/drift`
+    );
+  }
+
+  /**
+   * Resolves description drift on a table and optionally on columns by choosing an action:
+   * RETAIN_APPROVED, OVERWRITE_WITH_SOURCE, or CUSTOM_MERGE. Resets drift flag.
+   */
+  resolveDrift(
+    tableId: string,
+    payload: ResolveDescriptionDriftRequest
+  ): Observable<DescriptionDriftResolutionResponse> {
+    return this.http.post<DescriptionDriftResolutionResponse>(
+      `${this.tablesUrl}/${tableId}/drift/resolve`,
+      payload
+    );
+  }
+}
+
+
+=== FILE: D:\datacatalog\frontend\src\app\core\services\sync-job.service.spec.ts ===
+import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { SyncJobService } from './sync-job.service';
+import { DriftService } from './drift.service';
+import { TableStatsService } from './table-stats.service';
+import {
+  CircuitBreakerStatusResponse,
+  ConnectionDiagnosticTestResponse,
+  DescriptionDriftDetailResponse,
+  DescriptionDriftResolutionResponse,
+  ResolveDescriptionDriftRequest,
+  SyncJobDetailResponse,
+  SyncJobListResponse,
+  SyncJobResponse,
+  TableStatisticsHistoryResponse,
+} from './sync-job.service';
+
+describe('Phase 6 Core Services (T079)', () => {
+  let httpMock: HttpTestingController;
+  let syncJobService: SyncJobService;
+  let driftService: DriftService;
+  let tableStatsService: TableStatsService;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        SyncJobService,
+        DriftService,
+        TableStatsService,
+      ],
+    });
+
+    httpMock = TestBed.inject(HttpTestingController);
+    syncJobService = TestBed.inject(SyncJobService);
+    driftService = TestBed.inject(DriftService);
+    tableStatsService = TestBed.inject(TableStatsService);
+  });
+
+  afterEach(() => {
+    httpMock.verify();
+  });
+
+  describe('SyncJobService', () => {
+    const connectionId = '11111111-1111-1111-1111-111111111111';
+    const jobId = '22222222-2222-2222-2222-222222222222';
+
+    it('should execute live connection diagnostic test via POST /api/v1/connections/:id/test', () => {
+      const mockResponse: ConnectionDiagnosticTestResponse = {
+        success: true,
+        latency_ms: 12.5,
+        dialect: 'POSTGRESQL',
+        server_version: 'PostgreSQL 16.1',
+        message: 'اتصال با موفقیت برقرار شد.',
+        diagnostic_details: { tcp: true, auth: true, ssl: true, read_only: true },
+        tested_at: '2026-11-16T12:00:00Z',
+      };
+
+      syncJobService.testConnection(connectionId).subscribe((res) => {
+        expect(res).toEqual(mockResponse);
+        expect(res.success).toBe(true);
+        expect(res.latency_ms).toBe(12.5);
+      });
+
+      const req = httpMock.expectOne(`/api/v1/connections/${connectionId}/test`);
+      expect(req.request.method).toBe('POST');
+      req.flush(mockResponse);
+    });
+
+    it('should trigger manual sync via POST /api/v1/connections/:id/sync', () => {
+      const mockJob: SyncJobResponse = {
+        id: jobId,
+        connection_id: connectionId,
+        status: 'QUEUED',
+        triggered_by: 'MANUAL',
+        tables_scanned: 0,
+        tables_created: 0,
+        tables_updated: 0,
+        tables_deleted: 0,
+        columns_scanned: 0,
+        changes_detected: 0,
+        created_at: '2026-11-16T12:00:00Z',
+      };
+
+      syncJobService.triggerSync(connectionId).subscribe((res) => {
+        expect(res.id).toBe(jobId);
+        expect(res.status).toBe('QUEUED');
+      });
+
+      const req = httpMock.expectOne(`/api/v1/connections/${connectionId}/sync`);
+      expect(req.request.method).toBe('POST');
+      req.flush(mockJob);
+    });
+
+    it('should reset circuit breaker via POST /api/v1/connections/:id/circuit-breaker/reset', () => {
+      const mockCb: CircuitBreakerStatusResponse = {
+        connection_id: connectionId,
+        circuit_state: 'CLOSED',
+        consecutive_failures: 0,
+        cooldown_until: null,
+      };
+
+      syncJobService.resetCircuitBreaker(connectionId).subscribe((res) => {
+        expect(res.circuit_state).toBe('CLOSED');
+        expect(res.consecutive_failures).toBe(0);
+      });
+
+      const req = httpMock.expectOne(`/api/v1/connections/${connectionId}/circuit-breaker/reset`);
+      expect(req.request.method).toBe('POST');
+      req.flush(mockCb);
+    });
+
+    it('should query sync jobs list with filters and cursor pagination via GET /api/v1/sync-jobs', () => {
+      const mockList: SyncJobListResponse = {
+        items: [
+          {
+            id: jobId,
+            connection_id: connectionId,
+            status: 'SUCCESS',
+            triggered_by: 'SCHEDULE',
+            tables_scanned: 45,
+            tables_created: 2,
+            tables_updated: 3,
+            tables_deleted: 0,
+            columns_scanned: 250,
+            changes_detected: 5,
+            created_at: '2026-11-16T12:00:00Z',
+          },
+        ],
+        total: 1,
+        next_cursor: 'cursor-token-123',
+      };
+
+      syncJobService.getSyncJobs('SUCCESS', connectionId, 'cursor-0', 20).subscribe((res) => {
+        expect(res.items.length).toBe(1);
+        expect(res.total).toBe(1);
+        expect(res.next_cursor).toBe('cursor-token-123');
+      });
+
+      const req = httpMock.expectOne(
+        (r) =>
+          r.url === '/api/v1/sync-jobs' &&
+          r.params.get('status') === 'SUCCESS' &&
+          r.params.get('connection_id') === connectionId &&
+          r.params.get('cursor') === 'cursor-0' &&
+          r.params.get('limit') === '20'
+      );
+      expect(req.request.method).toBe('GET');
+      req.flush(mockList);
+    });
+
+    it('should retrieve sync job detail with error trace via GET /api/v1/sync-jobs/:id', () => {
+      const mockDetail: SyncJobDetailResponse = {
+        id: jobId,
+        connection_id: connectionId,
+        connection_name: 'Core_Postgres',
+        status: 'PARTIAL_FAILURE',
+        triggered_by: 'SCHEDULE',
+        tables_scanned: 10,
+        tables_created: 0,
+        tables_updated: 0,
+        tables_deleted: 0,
+        columns_scanned: 80,
+        changes_detected: 0,
+        created_at: '2026-11-16T12:00:00Z',
+        error_message: 'Permission denied on schema audit',
+        error_trace_jsonb: {
+          failed_schemas: [
+            {
+              schema: 'audit',
+              error: 'permission denied for schema audit',
+              code: '42501',
+            },
+          ],
+        },
+      };
+
+      syncJobService.getSyncJobDetail(jobId).subscribe((res) => {
+        expect(res.connection_name).toBe('Core_Postgres');
+        expect(res.error_trace_jsonb['failed_schemas'].length).toBe(1);
+      });
+
+      const req = httpMock.expectOne(`/api/v1/sync-jobs/${jobId}`);
+      expect(req.request.method).toBe('GET');
+      req.flush(mockDetail);
+    });
+
+    it('should retry a failed sync job via POST /api/v1/sync-jobs/:id/retry', () => {
+      const mockRetriedJob: SyncJobResponse = {
+        id: '33333333-3333-3333-3333-333333333333',
+        connection_id: connectionId,
+        status: 'QUEUED',
+        triggered_by: 'RETRY',
+        tables_scanned: 0,
+        tables_created: 0,
+        tables_updated: 0,
+        tables_deleted: 0,
+        columns_scanned: 0,
+        changes_detected: 0,
+        created_at: '2026-11-16T12:05:00Z',
+      };
+
+      syncJobService.retrySyncJob(jobId).subscribe((res) => {
+        expect(res.triggered_by).toBe('RETRY');
+        expect(res.status).toBe('QUEUED');
+      });
+
+      const req = httpMock.expectOne(`/api/v1/sync-jobs/${jobId}/retry`);
+      expect(req.request.method).toBe('POST');
+      req.flush(mockRetriedJob);
+    });
+
+    it('should get live queue status via GET /api/v1/sync-jobs/queue', () => {
+      const mockQueue = {
+        worker_online: true,
+        running_jobs: [],
+        queued_jobs: [
+          {
+            id: jobId,
+            connection_id: connectionId,
+            connection_name: 'Core_Postgres',
+            status: 'QUEUED' as const,
+            triggered_by: 'MANUAL' as const,
+            tables_scanned: 0,
+            tables_created: 0,
+            tables_updated: 0,
+            tables_deleted: 0,
+            columns_scanned: 0,
+            changes_detected: 0,
+            priority: 10,
+            queue_position: 1,
+            estimated_wait_seconds: 15,
+            created_at: '2026-11-16T12:00:00Z',
+          },
+        ],
+      };
+
+      syncJobService.getQueueStatus().subscribe((res) => {
+        expect(res.worker_online).toBe(true);
+        expect(res.queued_jobs.length).toBe(1);
+        expect(res.queued_jobs[0].queue_position).toBe(1);
+        expect(res.queued_jobs[0].estimated_wait_seconds).toBe(15);
+      });
+
+      const req = httpMock.expectOne('/api/v1/sync-jobs/queue');
+      expect(req.request.method).toBe('GET');
+      req.flush(mockQueue);
+    });
+
+    it('should expedite a queued sync job via POST /api/v1/sync-jobs/:id/expedite', () => {
+      const mockExpeditedJob: SyncJobResponse = {
+        id: jobId,
+        connection_id: connectionId,
+        status: 'QUEUED',
+        triggered_by: 'MANUAL',
+        priority: 10,
+        tables_scanned: 0,
+        tables_created: 0,
+        tables_updated: 0,
+        tables_deleted: 0,
+        columns_scanned: 0,
+        changes_detected: 0,
+        created_at: '2026-11-16T12:00:00Z',
+      };
+
+      syncJobService.expediteSyncJob(jobId).subscribe((res) => {
+        expect(res.priority).toBe(10);
+        expect(res.status).toBe('QUEUED');
+      });
+
+      const req = httpMock.expectOne(`/api/v1/sync-jobs/${jobId}/expedite`);
+      expect(req.request.method).toBe('POST');
+      req.flush(mockExpeditedJob);
+    });
+
+    it('should cancel a sync job via POST /api/v1/sync-jobs/:id/cancel', () => {
+      const mockCancelledJob: SyncJobResponse = {
+        id: jobId,
+        connection_id: connectionId,
+        status: 'CANCELLED',
+        triggered_by: 'MANUAL',
+        tables_scanned: 0,
+        tables_created: 0,
+        tables_updated: 0,
+        tables_deleted: 0,
+        columns_scanned: 0,
+        changes_detected: 0,
+        error_message: 'لغو شده توسط کاربر',
+        created_at: '2026-11-16T12:00:00Z',
+      };
+
+      syncJobService.cancelSyncJob(jobId).subscribe((res) => {
+        expect(res.status).toBe('CANCELLED');
+        expect(res.error_message).toBe('لغو شده توسط کاربر');
+      });
+
+      const req = httpMock.expectOne(`/api/v1/sync-jobs/${jobId}/cancel`);
+      expect(req.request.method).toBe('POST');
+      req.flush(mockCancelledJob);
+    });
+
+    it('should batch expedite sync jobs via POST /api/v1/sync-jobs/batch-expedite', () => {
+      const mockBatchResponse = {
+        jobs: [],
+        message: '2 پایگاه‌داده برای همگام‌سازی فوری ارسال شدند.',
+        total_dispatched: 2,
+      };
+
+      syncJobService.batchExpediteSync([connectionId]).subscribe((res) => {
+        expect(res.total_dispatched).toBe(2);
+        expect(res.message).toContain('ارسال شدند');
+      });
+
+      const req = httpMock.expectOne('/api/v1/sync-jobs/batch-expedite');
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual({ connection_ids: [connectionId] });
+      req.flush(mockBatchResponse);
+    });
+
+    it('should get connection sync execution history via GET /api/v1/connections/:id/jobs', () => {
+      const mockList: SyncJobListResponse = {
+        items: [],
+        total: 0,
+      };
+
+      syncJobService.getConnectionSyncJobs(connectionId, 10).subscribe((res) => {
+        expect(res.total).toBe(0);
+      });
+
+      const req = httpMock.expectOne((r) => r.url === `/api/v1/connections/${connectionId}/jobs` && r.params.get('limit') === '10');
+      expect(req.request.method).toBe('GET');
+      req.flush(mockList);
+    });
+  });
+
+  describe('DriftService', () => {
+    const tableId = '44444444-4444-4444-4444-444444444444';
+
+    it('should inspect table description drift details via GET /api/v1/tables/:id/drift', () => {
+      const mockDrift: DescriptionDriftDetailResponse = {
+        table_id: tableId,
+        table_name: 'orders',
+        table_source_description: 'Source DB Comment: Customer Orders Table',
+        table_approved_description: 'Approved: جدول اصلی سفارشات مشتریان',
+        drift_detected: true,
+        column_drifts: [
+          {
+            column_id: '55555555-5555-5555-5555-555555555555',
+            column_name: 'total_amount',
+            source_description: 'Order total after taxes',
+            approved_description: 'مبلغ کل سفارش',
+            drift_detected: true,
+          },
+        ],
+      };
+
+      driftService.getTableDrift(tableId).subscribe((res) => {
+        expect(res.drift_detected).toBe(true);
+        expect(res.column_drifts.length).toBe(1);
+      });
+
+      const req = httpMock.expectOne(`/api/v1/tables/${tableId}/drift`);
+      expect(req.request.method).toBe('GET');
+      req.flush(mockDrift);
+    });
+
+    it('should resolve table drift via POST /api/v1/tables/:id/drift/resolve', () => {
+      const payload: ResolveDescriptionDriftRequest = {
+        resolution_action: 'RETAIN_APPROVED',
+      };
+      const mockResolution: DescriptionDriftResolutionResponse = {
+        success: true,
+        message: 'Description drift resolved successfully.',
+        resolved_at: '2026-11-16T12:10:00Z',
+      };
+
+      driftService.resolveDrift(tableId, payload).subscribe((res) => {
+        expect(res.success).toBe(true);
+      });
+
+      const req = httpMock.expectOne(`/api/v1/tables/${tableId}/drift/resolve`);
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual(payload);
+      req.flush(mockResolution);
+    });
+  });
+
+  describe('TableStatsService', () => {
+    const tableId = '44444444-4444-4444-4444-444444444444';
+
+    it('should fetch table statistics history via GET /api/v1/tables/:id/statistics', () => {
+      const mockStats: TableStatisticsHistoryResponse = {
+        table_id: tableId,
+        data_points: [
+          {
+            recorded_at: '2026-11-16T10:00:00Z',
+            row_count_estimate: 150000,
+            size_bytes: 45000000,
+          },
+          {
+            recorded_at: '2026-11-15T10:00:00Z',
+            row_count_estimate: 148000,
+            size_bytes: 44000000,
+          },
+        ],
+      };
+
+      tableStatsService.getTableStatistics(tableId, 30).subscribe((res) => {
+        expect(res.table_id).toBe(tableId);
+        expect(res.data_points.length).toBe(2);
+      });
+
+      const req = httpMock.expectOne((r) => r.url === `/api/v1/tables/${tableId}/statistics` && r.params.get('limit') === '30');
+      expect(req.request.method).toBe('GET');
+      req.flush(mockStats);
+    });
+  });
+});
+
+
+=== FILE: D:\datacatalog\frontend\src\app\core\services\sync-job.service.ts ===
+import { Injectable, inject } from '@angular/core';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { Observable, Subject } from 'rxjs';
+import { tap } from 'rxjs/operators';
+
+export type SyncJobStatus = 'QUEUED' | 'RUNNING' | 'SUCCESS' | 'PARTIAL_FAILURE' | 'FAILED' | 'CANCELLED';
+export type SyncTriggerType = 'SCHEDULE' | 'MANUAL' | 'RETRY';
+export type CircuitState = 'CLOSED' | 'OPEN' | 'HALF_OPEN';
+
+export interface ConnectionDiagnosticTestResponse {
+  success: boolean;
+  latency_ms: number;
+  dialect: string;
+  server_version?: string | null;
+  message: string;
+  diagnostic_details?: Record<string, any> | null;
+  tested_at: string;
+}
+
+export interface SyncJobResponse {
+  id: string;
+  connection_id: string;
+  schedule_id?: string | null;
+  status: SyncJobStatus;
+  triggered_by: SyncTriggerType;
+  started_at?: string | null;
+  completed_at?: string | null;
+  duration_ms?: number | null;
+  tables_scanned: number;
+  tables_created: number;
+  tables_updated: number;
+  tables_deleted: number;
+  columns_scanned: number;
+  changes_detected: number;
+  error_message?: string | null;
+  priority?: number;
+  created_at: string;
+}
+
+export interface SyncJobQueueItem extends SyncJobResponse {
+  connection_name?: string | null;
+  queue_position?: number | null;
+  estimated_wait_seconds?: number | null;
+}
+
+export interface SyncQueueStatusResponse {
+  worker_online: boolean;
+  running_jobs: SyncJobQueueItem[];
+  queued_jobs: SyncJobQueueItem[];
+}
+
+export interface BatchExpediteResponse {
+  jobs: SyncJobResponse[];
+  message: string;
+  total_dispatched: number;
+}
+
+export interface SyncJobDetailResponse extends SyncJobResponse {
+  connection_name?: string | null;
+  error_trace_jsonb: Record<string, any>;
+}
+
+export interface SyncJobListResponse {
+  items: SyncJobResponse[];
+  total: number;
+  next_cursor?: string | null;
+}
+
+export interface CircuitBreakerStatusResponse {
+  connection_id: string;
+  circuit_state: CircuitState;
+  consecutive_failures: number;
+  cooldown_until?: string | null;
+}
+
+// Re-export drift and stats interfaces for convenience
+export type {
+  DriftResolutionAction,
+  ColumnDriftDetail,
+  DescriptionDriftDetailResponse,
+  ColumnDriftResolutionRequest,
+  ResolveDescriptionDriftRequest,
+  DescriptionDriftResolutionResponse,
+} from './drift.service';
+
+export type {
+  TableStatisticPoint,
+  TableStatisticsHistoryResponse,
+} from './table-stats.service';
+
+@Injectable({
+  providedIn: 'root',
+})
+export class SyncJobService {
+  private readonly http = inject(HttpClient);
+  private readonly connectionsUrl = '/api/v1/connections';
+  private readonly syncJobsUrl = '/api/v1/sync-jobs';
+
+  /** Emits whenever a sync job is triggered, retried, or batch-expedited so /sync-monitor refreshes immediately. */
+  private readonly _syncTriggered$ = new Subject<void>();
+  readonly syncTriggered$ = this._syncTriggered$.asObservable();
+
+  notifySyncTriggered(): void {
+    this._syncTriggered$.next();
+  }
+
+  /**
+   * Executes a transient dialect connectivity diagnostic test bounded by a 5.0s timeout.
+   */
+  testConnection(connectionId: string): Observable<ConnectionDiagnosticTestResponse> {
+    return this.http.post<ConnectionDiagnosticTestResponse>(
+      `${this.connectionsUrl}/${connectionId}/test`,
+      {}
+    );
+  }
+
+  /**
+   * Triggers immediate synchronization of database metadata.
+   */
+  triggerSync(connectionId: string): Observable<SyncJobResponse> {
+    return this.http.post<SyncJobResponse>(
+      `${this.connectionsUrl}/${connectionId}/sync`,
+      {}
+    ).pipe(tap(() => this._syncTriggered$.next()));
+  }
+
+  /**
+   * Resets tripped circuit breaker back to CLOSED state.
+   */
+  resetCircuitBreaker(connectionId: string): Observable<CircuitBreakerStatusResponse> {
+    return this.http.post<CircuitBreakerStatusResponse>(
+      `${this.connectionsUrl}/${connectionId}/circuit-breaker/reset`,
+      {}
+    );
+  }
+
+  /**
+   * Queries global sync execution history with status filters and cursor pagination.
+   */
+  getSyncJobs(
+    status?: string,
+    connectionId?: string,
+    cursor?: string,
+    limit: number = 50
+  ): Observable<SyncJobListResponse> {
+    let params = new HttpParams().set('limit', limit.toString());
+    if (status && status !== 'ALL') {
+      params = params.set('status', status);
+    }
+    if (connectionId) {
+      params = params.set('connection_id', connectionId);
+    }
+    if (cursor) {
+      params = params.set('cursor', cursor);
+    }
+
+    return this.http.get<SyncJobListResponse>(this.syncJobsUrl, { params });
+  }
+
+  /**
+   * Retrieves full sync job details including schema-level partial failures and error traces.
+   */
+  getSyncJobDetail(jobId: string): Observable<SyncJobDetailResponse> {
+    return this.http.get<SyncJobDetailResponse>(`${this.syncJobsUrl}/${jobId}`);
+  }
+
+  /**
+   * Re-enqueues a failed sync job with RETRY trigger.
+   */
+  retrySyncJob(jobId: string): Observable<SyncJobResponse> {
+    return this.http.post<SyncJobResponse>(
+      `${this.syncJobsUrl}/${jobId}/retry`,
+      {}
+    ).pipe(tap(() => this._syncTriggered$.next()));
+  }
+
+  /**
+   * Retrieves the live sync queue status, worker state, and running/queued jobs.
+   */
+  getQueueStatus(): Observable<SyncQueueStatusResponse> {
+    return this.http.get<SyncQueueStatusResponse>(`${this.syncJobsUrl}/queue`);
+  }
+
+  /**
+   * Promotes a queued job to priority 10 and executes it immediately out of order.
+   */
+  expediteSyncJob(jobId: string): Observable<SyncJobResponse> {
+    return this.http.post<SyncJobResponse>(
+      `${this.syncJobsUrl}/${jobId}/expedite`,
+      {}
+    );
+  }
+
+  /**
+   * Cancels a queued or running sync job and releases the connection concurrency lock.
+   */
+  cancelSyncJob(jobId: string): Observable<SyncJobResponse> {
+    return this.http.post<SyncJobResponse>(
+      `${this.syncJobsUrl}/${jobId}/cancel`,
+      {}
+    );
+  }
+
+  /**
+   * Triggers immediate out-of-order synchronization for multiple selected databases.
+   */
+  batchExpediteSync(connectionIds: string[]): Observable<BatchExpediteResponse> {
+    return this.http.post<BatchExpediteResponse>(
+      `${this.syncJobsUrl}/batch-expedite`,
+      { connection_ids: connectionIds }
+    ).pipe(tap(() => this._syncTriggered$.next()));
+  }
+
+  /**
+   * Lists sync job execution history specifically for a connection.
+   */
+  getConnectionSyncJobs(
+    connectionId: string,
+    limit: number = 20,
+    cursor?: string
+  ): Observable<SyncJobListResponse> {
+    let params = new HttpParams().set('limit', limit.toString());
+    if (cursor) {
+      params = params.set('cursor', cursor);
+    }
+
+    return this.http.get<SyncJobListResponse>(
+      `${this.connectionsUrl}/${connectionId}/jobs`,
+      { params }
+    );
+  }
+}
+
+
+=== FILE: D:\datacatalog\frontend\src\app\core\services\table-stats.service.ts ===
+import { Injectable, inject } from '@angular/core';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { Observable } from 'rxjs';
+
+export interface TableStatisticPoint {
+  recorded_at: string;
+  row_count_estimate: number;
+  size_bytes: number;
+  sync_job_id?: string | null;
+}
+
+export interface TableStatisticsHistoryResponse {
+  table_id: string;
+  data_points: TableStatisticPoint[];
+}
+
+@Injectable({
+  providedIn: 'root',
+})
+export class TableStatsService {
+  private readonly http = inject(HttpClient);
+  private readonly tablesUrl = '/api/v1/tables';
+
+  /**
+   * Retrieves time-series history of estimated row counts and size in bytes
+   * from table_statistics_history without structural version clutter.
+   */
+  getTableStatistics(
+    tableId: string,
+    limit: number = 30
+  ): Observable<TableStatisticsHistoryResponse> {
+    const params = new HttpParams().set('limit', limit.toString());
+    return this.http.get<TableStatisticsHistoryResponse>(
+      `${this.tablesUrl}/${tableId}/statistics`,
+      { params }
+    );
+  }
+}
+
+
+=== FILE: D:\datacatalog\frontend\src\app\shared\components\pagination\pagination.component.ts ===
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+
+@Component({
+  selector: 'app-pagination',
+  standalone: true,
+  imports: [CommonModule, FormsModule],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    @if (totalItems() > 0) {
+      <div class="table-pagination-footer" dir="rtl">
+        <div class="pagination-info">
+          نمایش {{ displayStart() }} تا {{ displayEnd() }} از {{ totalItems() }} مورد
+        </div>
+
+        <div class="pagination-controls">
+          <button
+            type="button"
+            class="page-nav-btn"
+            [disabled]="safePage() === 1"
+            (click)="goToPage(1)"
+            title="صفحه نخست"
+            aria-label="صفحه نخست"
+          >
+            <i class="pi pi-angle-double-right"></i>
+          </button>
+          <button
+            type="button"
+            class="page-nav-btn"
+            [disabled]="safePage() === 1"
+            (click)="goToPage(safePage() - 1)"
+            title="صفحه قبلی"
+            aria-label="صفحه قبلی"
+          >
+            <i class="pi pi-angle-right"></i>
+          </button>
+
+          @for (p of visiblePages(); track p) {
+            <button
+              type="button"
+              class="page-num-btn"
+              [class.active]="safePage() === p"
+              (click)="goToPage(p)"
+            >
+              {{ p }}
+            </button>
+          }
+
+          <button
+            type="button"
+            class="page-nav-btn"
+            [disabled]="safePage() === totalPages()"
+            (click)="goToPage(safePage() + 1)"
+            title="صفحه بعدی"
+            aria-label="صفحه بعدی"
+          >
+            <i class="pi pi-angle-left"></i>
+          </button>
+          <button
+            type="button"
+            class="page-nav-btn"
+            [disabled]="safePage() === totalPages()"
+            (click)="goToPage(totalPages())"
+            title="صفحه آخر"
+            aria-label="صفحه آخر"
+          >
+            <i class="pi pi-angle-double-left"></i>
+          </button>
+        </div>
+
+        <div class="pagination-size-selector">
+          <label>تعداد در صفحه:</label>
+          <select
+            [ngModel]="pageSize()"
+            (ngModelChange)="onPageSizeChange($event)"
+            class="page-size-select"
+          >
+            @for (sz of pageSizes(); track sz) {
+              <option [ngValue]="sz">{{ sz }}</option>
+            }
+          </select>
+        </div>
+      </div>
+    }
+  `,
+  styles: [
+    `
+      .table-pagination-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        flex-wrap: wrap;
+        padding: 0.75rem 1rem;
+        border-top: 1px solid #e2e8f0;
+        background: #f8fafc;
+        font-size: 0.8rem;
+        color: #475569;
+      }
+      .pagination-controls {
+        display: flex;
+        align-items: center;
+        gap: 0.25rem;
+      }
+      .page-nav-btn,
+      .page-num-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 2rem;
+        height: 2rem;
+        padding: 0 0.4rem;
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        color: #334155;
+        font-size: 0.8rem;
+        font-family: inherit;
+        cursor: pointer;
+      }
+      .page-nav-btn:hover:not(:disabled),
+      .page-num-btn:hover {
+        background: #e2e8f0;
+      }
+      .page-nav-btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .page-num-btn.active {
+        background: #2563eb;
+        border-color: #2563eb;
+        color: #ffffff;
+        font-weight: 700;
+      }
+      .pagination-size-selector {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+      }
+      .page-size-select {
+        padding: 0.25rem 0.5rem;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        background: #ffffff;
+        color: #1e293b;
+        font-size: 0.8rem;
+        font-family: inherit;
+        cursor: pointer;
+      }
+    `,
+  ],
+})
+export class PaginationComponent {
+  totalItems = input.required<number>();
+  currentPage = input.required<number>();
+  pageSize = input.required<number>();
+  pageSizes = input<number[]>([10, 20, 50]);
+
+  pageChange = output<number>();
+  pageSizeChange = output<number>();
+
+  totalPages = computed(() => Math.max(1, Math.ceil(this.totalItems() / Math.max(1, this.pageSize()))));
+  safePage = computed(() => Math.min(Math.max(1, this.currentPage()), this.totalPages()));
+
+  displayStart = computed(() =>
+    this.totalItems() === 0 ? 0 : (this.safePage() - 1) * this.pageSize() + 1
+  );
+  displayEnd = computed(() => Math.min(this.safePage() * this.pageSize(), this.totalItems()));
+
+  visiblePages = computed(() => {
+    const total = this.totalPages();
+    const cur = this.safePage();
+    const pages: number[] = [];
+    const start = Math.max(1, cur - 2);
+    const end = Math.min(total, cur + 2);
+    for (let p = start; p <= end; p++) {
+      pages.push(p);
+    }
+    return pages;
+  });
+
+  goToPage(page: number): void {
+    const clamped = Math.min(Math.max(1, page), this.totalPages());
+    if (clamped !== this.safePage()) {
+      this.pageChange.emit(clamped);
+    }
+  }
+
+  onPageSizeChange(newSize: number): void {
+    const parsed = Number(newSize);
+    if (parsed > 0) {
+      this.pageSizeChange.emit(parsed);
+    }
+  }
+}
+
+
+=== FILE: D:\datacatalog\frontend\src\app\shared\utils\jalali-date.util.spec.ts ===
+import { describe, expect, it } from 'vitest';
+import {
+  formatJalaliDisplay,
+  gregorianToJalali,
+  isoToJalaliInput,
+  jalaliInputToIso,
+  jalaliToGregorian,
+} from './jalali-date.util';
+
+describe('jalali-date.util', () => {
+  it('converts known Gregorian date 2026-12-13 to Jalali 1405/09/22 and back', () => {
+    expect(gregorianToJalali(2026, 12, 13)).toEqual([1405, 9, 22]);
+    expect(jalaliToGregorian(1405, 9, 22)).toEqual([2026, 12, 13]);
+  });
+
+  it('formats ISO string to Jalali input and Persian display', () => {
+    const iso = '2026-12-13T10:30:00Z';
+    expect(isoToJalaliInput(iso)).toBe('1405/09/22');
+    expect(formatJalaliDisplay(iso)).toBe('۱۴۰۵/۰۹/۲۲');
+  });
+
+  it('parses Persian or ASCII Jalali input to ISO UTC string and rejects invalid dates', () => {
+    expect(jalaliInputToIso('۱۴۰۵/۰۹/۲۲')).toBe('2026-12-13T00:00:00.000Z');
+    expect(jalaliInputToIso('1405-09-22')).toBe('2026-12-13T00:00:00.000Z');
+    expect(jalaliInputToIso('1405/07/31')).toBeNull();
+    expect(jalaliInputToIso('invalid')).toBeNull();
+  });
+});
+
+
+=== FILE: D:\datacatalog\frontend\src\app\shared\utils\jalali-date.util.ts ===
+/**
+ * Pure TypeScript Jalali (Solar Hijri) <-> Gregorian date conversion & formatting utilities.
+ * Zero external dependencies; handles Persian (۰-۹), Arabic (٠-٩), and ASCII (0-9) digits.
+ */
+
+const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+
+export function normalizeDigits(input: string): string {
+  let out = '';
+  for (const ch of input) {
+    const pIdx = PERSIAN_DIGITS.indexOf(ch);
+    if (pIdx !== -1) {
+      out += String(pIdx);
+      continue;
+    }
+    const aIdx = ARABIC_DIGITS.indexOf(ch);
+    if (aIdx !== -1) {
+      out += String(aIdx);
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+export function toPersianDigits(input: string | number): string {
+  return String(input).replace(/\d/g, (d) => PERSIAN_DIGITS[Number(d)]);
+}
+
+function div(a: number, b: number): number {
+  return Math.trunc(a / b);
+}
+
+/**
+ * Converts a Gregorian (gy, gm, gd) date to Jalali (jy, jm, jd).
+ * gm is 1-based (1..12), gd is 1-based (1..31).
+ */
+export function gregorianToJalali(gy: number, gm: number, gd: number): [number, number, number] {
+  const gdm = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+  const gy2 = gm > 2 ? gy + 1 : gy;
+  let days =
+    355666 +
+    365 * gy +
+    div(gy2 + 3, 4) -
+    div(gy2 + 99, 100) +
+    div(gy2 + 399, 400) +
+    gd +
+    gdm[gm - 1];
+  let jy = -1595 + 33 * div(days, 12053);
+  days %= 12053;
+  jy += 4 * div(days, 1461);
+  days %= 1461;
+  if (days > 365) {
+    jy += div(days - 1, 365);
+    days = (days - 1) % 365;
+  }
+  const jm = days < 186 ? 1 + div(days, 31) : 7 + div(days - 186, 30);
+  const jd = 1 + (days < 186 ? days % 31 : (days - 186) % 30);
+  return [jy, jm, jd];
+}
+
+/**
+ * Converts a Jalali (jy, jm, jd) date to Gregorian (gy, gm, gd).
+ * jm is 1-based (1..12), jd is 1-based (1..31).
+ */
+export function jalaliToGregorian(jy: number, jm: number, jd: number): [number, number, number] {
+  const jyAdj = jy + 1595;
+  let days =
+    -355668 +
+    365 * jyAdj +
+    div(jyAdj, 33) * 8 +
+    div((jyAdj % 33) + 3, 4) +
+    jd +
+    (jm < 7 ? (jm - 1) * 31 : (jm - 7) * 30 + 186);
+  let gy = 400 * div(days, 146097);
+  days %= 146097;
+  if (days > 36524) {
+    gy += 100 * div(--days, 36524);
+    days %= 36524;
+    if (days >= 365) days++;
+  }
+  gy += 4 * div(days, 1461);
+  days %= 1461;
+  if (days > 365) {
+    gy += div(days - 1, 365);
+    days = (days - 1) % 365;
+  }
+  let gd = days + 1;
+  const salA = [
+    0,
+    31,
+    (gy % 4 === 0 && gy % 100 !== 0) || gy % 400 === 0 ? 29 : 28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    30,
+    31,
+  ];
+  let gm = 0;
+  for (; gm < 13 && gd > salA[gm]; gm++) {
+    gd -= salA[gm];
+  }
+  return [gy, gm, gd];
+}
+
+/**
+ * Formats an ISO-8601 date/timestamp string into YYYY/MM/DD (Jalali, ASCII digits for input editing
+ * or Persian digits for display).
+ */
+export function isoToJalaliInput(isoString: string | null | undefined): string {
+  if (!isoString) return '';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '';
+  const [jy, jm, jd] = gregorianToJalali(
+    date.getUTCFullYear(),
+    date.getUTCMonth() + 1,
+    date.getUTCDate()
+  );
+  return `${jy}/${String(jm).padStart(2, '0')}/${String(jd).padStart(2, '0')}`;
+}
+
+export function formatJalaliDisplay(isoString: string | null | undefined): string {
+  const ascii = isoToJalaliInput(isoString);
+  return ascii ? toPersianDigits(ascii) : '';
+}
+
+/**
+ * Parses a Jalali date string (YYYY/MM/DD or YYYY-MM-DD, Persian or ASCII digits)
+ * into an ISO-8601 UTC midnight string, or returns null if invalid.
+ */
+export function jalaliInputToIso(jalaliStr: string | null | undefined): string | null {
+  if (!jalaliStr) return null;
+  const normalized = normalizeDigits(jalaliStr.trim()).replace(/-/g, '/');
+  const match = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(normalized);
+  if (!match) return null;
+  const jy = Number(match[1]);
+  const jm = Number(match[2]);
+  const jd = Number(match[3]);
+  if (jy < 1300 || jy > 1500 || jm < 1 || jm > 12 || jd < 1 || jd > 31) {
+    return null;
+  }
+  if (jm > 6 && jd > 30) {
+    return null;
+  }
+  const [gy, gm, gd] = jalaliToGregorian(jy, jm, jd);
+  // Round-trip check for Esfand 30 in non-leap years
+  const [rjy, rjm, rjd] = gregorianToJalali(gy, gm, gd);
+  if (rjy !== jy || rjm !== jm || rjd !== jd) {
+    return null;
+  }
+  return new Date(Date.UTC(gy, gm - 1, gd, 0, 0, 0)).toISOString();
+}
+
+export function todayJalaliInput(): string {
+  return isoToJalaliInput(new Date().toISOString());
+}
+
+
+=== FILE: D:\datacatalog\frontend\src\styles.css ===
+/* Enterprise Data Catalog - Persian RTL Design System */
+@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@100..900&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import 'primeicons/primeicons.css';
+
+:root {
+  --font-family-sans: 'Vazirmatn', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-family-mono: 'JetBrains Mono', SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Primary Palette */
+  --primary-50: #eff6ff;
+  --primary-100: #dbeafe;
+  --primary-200: #bfdbfe;
+  --primary-500: #3b82f6;
+  --primary-600: #2563eb;
+  --primary-700: #1d4ed8;
+  --primary-800: #1e40af;
+  --primary-900: #1e3a8a;
+
+  /* Neutral Slate Palette */
+  --slate-50: #f8fafc;
+  --slate-100: #f1f5f9;
+  --slate-200: #e2e8f0;
+  --slate-300: #cbd5e1;
+  --slate-400: #94a3b8;
+  --slate-500: #64748b;
+  --slate-600: #475569;
+  --slate-700: #334155;
+  --slate-800: #1e293b;
+  --slate-900: #0f172a;
+  --slate-950: #020617;
+
+  /* Semantic Colors */
+  --success-bg: #ecfdf5;
+  --success-text: #065f46;
+  --success-border: #a7f3d0;
+  --success-main: #10b981;
+
+  --warning-bg: #fffbeb;
+  --warning-text: #92400e;
+  --warning-border: #fde68a;
+  --warning-main: #f59e0b;
+
+  --danger-bg: #fef2f2;
+  --danger-text: #991b1b;
+  --danger-border: #fecaca;
+  --danger-main: #ef4444;
+
+  --info-bg: #f0fdfa;
+  --info-text: #115e59;
+  --info-border: #99f6e4;
+  --info-main: #0d9488;
+
+  /* Elevation Shadows */
+  --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  --shadow-xl: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  /* Standardized Typography Scale */
+  --font-size-title: 1.15rem;
+  --font-size-section: 0.95rem;
+  --font-size-table: 0.82rem;
+  --font-size-badge: 0.72rem;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-size: 13.5px;
+  -webkit-text-size-adjust: 100%;
+}
+
+html, body {
+  height: 100%;
+  direction: rtl;
+  text-align: right;
+  font-family: var(--font-family-sans);
+  font-size: 12.5px;
+  background-color: var(--slate-50);
+  color: var(--slate-900);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Compact Typography Scale for Persian Enterprise UI */
+h1, h2 { font-size: var(--font-size-title); font-weight: 700; }
+h3, h4 { font-size: var(--font-size-section); font-weight: 700; }
+h5, h6 { font-size: var(--font-size-table); font-weight: 600; }
+
+button, input, select, textarea {
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-table);
+}
+
+table, th, td {
+  font-size: var(--font-size-table);
+}
+
+/* Global Tables Center Alignment */
+table th,
+table td {
+  text-align: center;
+  vertical-align: middle;
+}
+
+/* PrimeNG Compact Component Scaling */
+.p-component,
+.p-treetable,
+.p-datatable,
+.p-tree {
+  font-family: var(--font-family-sans) !important;
+  font-size: 12px !important;
+}
+
+.p-treetable .p-treetable-tbody > tr > td,
+.p-treetable .p-treetable-thead > tr > th {
+  padding: 8px 10px !important;
+  font-size: 12px !important;
+}
+
+/* Typography & Technical LTR Identifier badges */
+.ltr-text,
+.code-badge,
+.mono-font,
+code,
+pre,
+.sql-type,
+.cron-code,
+.ip-address,
+.json-diff {
+  direction: ltr !important;
+  text-align: left !important;
+  unicode-bidi: embed;
+  font-family: var(--font-family-mono);
+}
+
+.code-badge {
+  display: inline-block;
+  background-color: var(--slate-100);
+  border: 1px solid var(--slate-200);
+  color: var(--slate-800);
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 14px;
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-table);
+  font-weight: 600;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 0.15s ease-in-out;
+  text-decoration: none;
+  line-height: 1.4;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background-color: var(--primary-600);
+  color: #ffffff;
+  box-shadow: 0 1px 2px 0 rgba(37, 99, 235, 0.2);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: var(--primary-700);
+}
+
+.btn-secondary {
+  background-color: #ffffff;
+  border-color: var(--slate-300);
+  color: var(--slate-700);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background-color: var(--slate-100);
+  border-color: var(--slate-400);
+}
+
+.btn-danger {
+  background-color: var(--danger-main);
+  color: #ffffff;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background-color: #dc2626;
+}
+
+.btn-sm {
+  padding: 4px 10px;
+  font-size: 0.8rem;
+  border-radius: var(--radius-sm);
+}
+
+/* Form Controls */
+.form-group {
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.form-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--slate-700);
+}
+
+.form-control,
+.form-select {
+  width: 100%;
+  padding: 8px 12px;
+  font-family: var(--font-family-sans);
+  font-size: 0.88rem;
+  color: var(--slate-900);
+  background-color: #ffffff;
+  border: 1px solid var(--slate-300);
+  border-radius: var(--radius-md);
+  outline: none;
+  transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
+}
+
+.form-control:focus,
+.form-select:focus {
+  border-color: var(--primary-500);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+}
+
+/* Badges */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 9999px;
+  font-size: var(--font-size-badge);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.badge-public { background-color: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+.badge-internal { background-color: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+.badge-confidential { background-color: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+.badge-pii { background-color: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+
+.badge-active { background-color: #ecfdf5; color: #047857; }
+.badge-deprecated { background-color: #fff7ed; color: #c2410c; }
+.badge-deleted { background-color: #fef2f2; color: #b91c1c; }
+
+.badge-allow { background-color: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+.badge-deny { background-color: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; font-weight: 700; }
+
+/* Modals & Backdrop */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(15, 23, 42, 0.6);
+  backdrop-filter: blur(4px);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.modal-dialog {
+  background-color: #ffffff;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xl);
+  width: 100%;
+  max-width: 600px;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--slate-200);
+}
+
+.modal-header {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--slate-200);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.modal-title {
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--slate-900);
+}
+
+.modal-body {
+  padding: 20px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.modal-footer {
+  padding: 14px 20px;
+  border-top: 1px solid var(--slate-200);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  background-color: var(--slate-50);
+}
+
+/* Toast Notifications */
+.toast-container {
+  position: fixed;
+  bottom: 24px;
+  left: 24px;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.toast {
+  padding: 12px 18px;
+  border-radius: var(--radius-md);
+  font-size: 0.88rem;
+  font-weight: 500;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 280px;
+  animation: slideIn 0.2s ease-out;
+}
+
+.toast-success { background-color: #065f46; color: #ffffff; }
+.toast-error { background-color: #991b1b; color: #ffffff; }
+.toast-info { background-color: #1e3a8a; color: #ffffff; }
+
+@keyframes slideIn {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--slate-300);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--slate-400);
+}
+
+/* Responsive Modals */
+@media (max-width: 768px) {
+  .modal-backdrop {
+    padding: 12px;
+  }
+  .modal-dialog {
+    max-width: calc(100vw - 24px);
+    max-height: 85vh;
+  }
+  .modal-body {
+    max-height: 85vh;
+    overflow-y: auto;
+  }
+}
+
+

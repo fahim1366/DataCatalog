@@ -1,7 +1,11 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable } from 'rxjs';
-import { CategoryTreeNode } from '../../catalog/models/catalog.models';
+import { Observable, map } from 'rxjs';
+import {
+  CategoryTreeNode,
+  PaginatedTreeResponse,
+  unwrapCategoryTreeResponse,
+} from '../../catalog/models/catalog.models';
 
 export interface CategoryResponse {
   id: string;
@@ -54,7 +58,23 @@ export class CategoryService {
   private readonly baseUrl = '/api/v1/categories';
 
   getCategoryTree(): Observable<CategoryTreeNode[]> {
-    return this.http.get<CategoryTreeNode[]>(`${this.baseUrl}/tree`);
+    return this.http
+      .get<PaginatedTreeResponse | CategoryTreeNode[]>(`${this.baseUrl}/tree`)
+      .pipe(map((res) => unwrapCategoryTreeResponse(res)));
+  }
+
+  getCategoryTreePage(options?: {
+    parent_id?: string;
+    node_type?: 'category' | 'items';
+    cursor?: string;
+    limit?: number;
+  }): Observable<PaginatedTreeResponse> {
+    let params = new HttpParams();
+    if (options?.parent_id) params = params.set('parent_id', options.parent_id);
+    if (options?.node_type) params = params.set('node_type', options.node_type);
+    if (options?.cursor) params = params.set('cursor', options.cursor);
+    if (options?.limit !== undefined) params = params.set('limit', String(options.limit));
+    return this.http.get<PaginatedTreeResponse>(`${this.baseUrl}/tree`, { params });
   }
 
   listCategories(): Observable<CategoryResponse[]> {

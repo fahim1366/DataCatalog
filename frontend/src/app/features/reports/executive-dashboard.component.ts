@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
+import { PaginatedTreeResponse, unwrapCategoryTreeResponse } from '../catalog/models/catalog.models';
 import { RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { ReportService } from './services/report.service';
@@ -107,11 +108,12 @@ export class ExecutiveDashboardComponent implements OnInit {
       error: () => {},
     });
 
-    this.http.get<any[]>('/api/v1/categories/tree').subscribe({
-      next: (cats) => {
-        this.categoryTree.set(cats || []);
+    this.http.get<PaginatedTreeResponse | any[]>('/api/v1/categories/tree').subscribe({
+      next: (res) => {
+        const cats = unwrapCategoryTreeResponse(res);
+        this.categoryTree.set(cats);
         // Expand top-level categories by default
-        const topIds = new Set<string>((cats || []).map((c: any) => c.id));
+        const topIds = new Set<string>(cats.map((c) => c.id));
         this.expandedCategoryIds.set(topIds);
       },
       error: () => {},
